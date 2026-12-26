@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>掘って湧いた</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <main>
+    <canvas id="game" aria-label="ゲーム画面"></canvas>
+    <div id="offers" hidden></div>
+    <div id="toast" role="status"></div>
+    <div id="title">
+      <h1><span class="dig">掘</span>って<span class="spring">湧</span>いた</h1>
+      <p>地下に自分だけの「狩場」を作ろう。<br>部屋の形で、湧く敵がどんどん増える。</p>
+      <button id="start">はじめる</button>
+      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK</p>
+    </div>
+  </main>
+  <footer>
+    <div id="me"><b id="level"></b><div class="bars"><div class="bar hp"><i></i><span></span></div><div class="bar xp"><i></i><span></span></div></div></div>
+    <div id="hotbar"></div>
+    <div id="bag"></div>
+  </footer>
+  <aside>
+    <section id="lair">
+      <h2>この狩場</h2>
+      <div class="big"><span id="perMin">0</span><small>体/分 湧く</small><em id="diff"></em></div>
+      <dl>
+        <dt>床の広さ</dt><dd id="floor"></dd>
+        <dt>段の数</dt><dd id="dan"></dd>
+        <dt>水ごけ</dt><dd id="moss"></dd>
+        <dt>敵の種類</dt><dd id="mix"></dd>
+      </dl>
+      <p id="advice"></p>
+      <h3>大湧きまで</h3>
+      <div class="bar wave"><i></i><span></span></div>
+      <h3>いまの稼ぎ</h3>
+      <p id="actual"></p>
+    </section>
+    <section id="core">
+      <h2>湧き石 <span id="coreLv"></span></h2>
+      <div id="coreCost"></div>
+      <button id="upgrade"></button>
+    </section>
+    <section id="goal"><h2>つぎの目標</h2><p id="goalText"></p></section>
+    <div id="menu"><button id="sound"></button><button id="reset">さいしょから</button></div>
+  </aside>
+</div>
+<script src="shared/world.js"></script>
+<script src="shared/sim.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/render.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
