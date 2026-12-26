@@ -86,3 +86,6 @@ h1 { font-size: 64px; font-weight: normal; line-height: 1.2; } .dig { color: #e0
 #joinNote { color: var(--red); min-height: 24px; } #joinNote:empty { display: none; }
 #people h2 { display: flex; justify-content: space-between; } #ping { font-size: 16px; color: var(--dim); } #ping.slow { color: #ff9a6b; }
 #names { list-style: none; padding: 0; } #names li { display: flex; justify-content: space-between; } #names small { font-size: 16px; color: var(--dim); }
+/* アクセサリーの4枠と、整理ボタン */
+#acc { margin-top: 3px; flex-wrap: nowrap; } #acc::before { content: "アクセ"; align-self: center; font-size: 13px; color: var(--dim); white-space: nowrap; padding-right: 4px; } .cell.acc { border-color: var(--violet); } .cell.acc.empty { border-style: dashed; opacity: .7; }
+#window header { gap: 8px; } #window header h2 { margin-right: auto; }

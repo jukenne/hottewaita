@@ -11,9 +11,9 @@
   <main>
     <canvas id="game" aria-label="ゲーム画面"></canvas>
     <div id="window" hidden>
-      <header><h2>持ち物</h2><button id="bagClose">[TAB] とじる</button></header>
-      <div class="wear"><canvas id="face" width="64" height="64" aria-hidden="true"></canvas><div id="worn" class="grid"></div><p id="stats"></p></div>
-      <div id="chestBox" hidden><h3><span id="boxName"></span><span><button id="stash">同じ物をしまう</button> <button id="takeAll">全部とる</button></span></h3><div id="chest" class="grid"></div></div>
+      <header><h2>持ち物</h2><button id="sortBag" title="同じ物をまとめて、種類の順にならべる">整理</button><button id="bagClose">[TAB] とじる</button></header>
+      <div class="wear"><canvas id="face" width="64" height="64" aria-hidden="true"></canvas><div><div id="worn" class="grid"></div><div id="acc" class="grid" aria-label="アクセサリー"></div></div><p id="stats"></p></div>
+      <div id="chestBox" hidden><h3><span id="boxName"></span><span><button id="sortBox" title="同じ物をまとめて、種類の順にならべる">整理</button> <button id="stash">同じ物をしまう</button> <button id="takeAll">全部とる</button></span></h3><div id="chest" class="grid"></div></div>
       <div id="bag" class="grid"></div>
       <h3>手持ち <small>ここに入れた物を 1〜9 で持つ</small></h3><div id="hand" class="grid"></div>
       <h2 id="makeTitle"></h2><div id="tabs"></div><div id="make"></div>
@@ -30,7 +30,7 @@
       </form>
       <p id="joinNote" role="alert"></p>
       <button id="start">はじめる</button>
-      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　R長押し 地上へ帰る　TAB 持ち物・作る　M 地図</p>
+      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　光る宝箱は右クリック　TAB 持ち物・作る　M 地図</p>
     </div>
   </main>
   <footer>

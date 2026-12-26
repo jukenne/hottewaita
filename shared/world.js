@@ -3,10 +3,10 @@
   "use strict";
   const TILE = 16, W = 960, H = 240, SKY = 22;   // SKY より上はずっと空
   // SOIL〜BED と鉱石（COPPER 銅・IRON 鉄・ORE ひかり石・YAMI やみ水晶・HOSHI ほしのかけら）、建築ブロック（PLANK〜LAMP）は壁。DOOR は敵にだけ壁。
-  // PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）・BENCH（作業台）はすり抜ける
+  // PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）・BENCH（作業台）・TREASURE（地下の宝箱）はすり抜ける
   const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8, COPPER: 9, YAMI: 10, BENCH: 11,
     IRON: 12, HOSHI: 13, TRUNK: 14, LEAF: 15, PLANK: 16, BRICK: 17, CLAY: 18, GLASS: 19, KAWARA: 20, LAMP: 21, WOODWALL: 22, STONEWALL: 23, DOOR: 24, LADDER: 25,
-    TORCH: 26, LANTERN: 27, CHEST: 28, ICHEST: 29, COT: 30, TABLE: 31, CHAIR: 32, FLOWER: 33, BOMB: 34 };
+    TORCH: 26, LANTERN: 27, CHEST: 28, ICHEST: 29, COT: 30, TABLE: 31, CHAIR: 32, FLOWER: 33, BOMB: 34, TREASURE: 35 };
   const SOLID = new Uint8Array(64);
   for (const k of ["SOIL", "ROCK", "BED", "ORE", "COPPER", "YAMI", "IRON", "HOSHI", "PLANK", "BRICK", "CLAY", "GLASS", "KAWARA", "LAMP", "DOOR"]) SOLID[T[k]] = 1;
   // 横の土地（バイオーム）。to はその土地の右はし。danger の分だけ、同じ深さでも敵のレベルが上がる。mobs はその土地だけの敵

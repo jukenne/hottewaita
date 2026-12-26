@@ -5,7 +5,7 @@
   const canvas = document.getElementById("game"), g = canvas.getContext("2d");
   canvas.width = VW * SCALE; canvas.height = VH * SCALE;
   const cam = { x: 0, y: 0, ready: false };
-  const parts = [], texts = [], swings = [];
+  const parts = [], texts = [], swings = [], zaps = [];
   let shake = 0;
   const noise = (x, y, n) => { const v = Math.sin(x * 127.1 + y * 311.7 + n * 74.7) * 43758.5453; return v - Math.floor(v); };
   // 層ごとに色を変えて、深く来たことが見て分かるように
@@ -38,7 +38,7 @@
   // 置いた物 → 模様か絵の名前
   const PUT = Object.fromEntries(Object.entries(HWSim.ITEMS).map(([k, d]) => [d.tile, k]));
   const glow = (x, y, r, color, a) => { const v = g.createRadialGradient(x, y, 1, x, y, r); v.addColorStop(0, color); v.addColorStop(1, color.slice(0, 7) + "00"); g.globalAlpha = a; g.fillStyle = v; g.fillRect(x - r, y - r, r * 2, r * 2); g.globalAlpha = 1; };
-  const LIGHTS = { [T.TORCH]: [42, "#ffb04a", 0.42], [T.LANTERN]: [58, "#ffd98a", 0.4], [T.LAMP]: [40, "#ffe9a0", 0.34] };
+  const LIGHTS = { [T.TORCH]: [42, "#ffb04a", 0.42], [T.LANTERN]: [58, "#ffd98a", 0.4], [T.LAMP]: [40, "#ffe9a0", 0.34], [T.TREASURE]: [34, "#ffd257", 0.4] };   // 宝箱は、暗い洞窟でも気づけるように光る
   // 家具の後ろに見せるかべ：左右に並んだ家具をたどって探し、なければ真上
   function wallNear(s, x, y) {
     for (const d of [-1, 1]) for (let k = 1; k < 16; k++) { const t = get(s.tiles, x + d * k, y); if (isWall(t)) return t; if (t === T.AIR || isSolid(t) || t === T.TRUNK || t === T.LEAF) break; }
@@ -92,6 +92,10 @@
       for (let i = 0; i < 7; i++) { g.fillStyle = noise(x, y, i) > 0.5 ? leaf[1] : leaf[2]; g.fillRect(px + 2 + Math.floor(noise(x, y, i + 9) * 10), py + 2 + Math.floor(noise(x, y, i + 3) * 10), 3, 2); }
     } else if (t === T.BOMB) { const b = Math.floor(time / 6) % 2; g.drawImage(HWItems.icon("bomb"), px, py + 1, TILE, TILE); if (b) { g.globalAlpha = 0.45; g.fillStyle = "#ff5a3c"; g.beginPath(); g.arc(px + 8, py + 10, 7, 0, 7); g.fill(); g.globalAlpha = 1; } }
     else if ([T.TORCH, T.LANTERN, T.CHEST, T.ICHEST, T.COT, T.TABLE, T.CHAIR, T.FLOWER].includes(t)) g.drawImage(HWItems.icon(PUT[t]), px, py + (t === T.TORCH || t === T.LANTERN ? 0 : t === T.CHEST || t === T.ICHEST ? 2 : 1), TILE, TILE);
+    else if (t === T.TREASURE) {
+      g.drawImage(HWItems.icon("treasure"), px, py + 1, TILE, TILE);
+      const k = (time + x * 37) % 90; if (k < 20) { g.fillStyle = "#fffbe0"; const a = px + 3 + x % 3 * 4, b = py + 4 + y % 2 * 4, z = k < 10 ? k / 4 : (20 - k) / 4; g.fillRect(a - z, b, z * 2 + 1, 1); g.fillRect(a, b - z, 1, z * 2 + 1); }
+    }
     else if (t === T.PLAT) {
       g.fillStyle = "#e0a95f"; g.fillRect(px, py, TILE, 3);
       g.fillStyle = "#a56d3b"; g.fillRect(px, py + 3, TILE, 2); g.fillRect(px + 2, py + 5, 2, 4); g.fillRect(px + 12, py + 5, 2, 4);
@@ -142,6 +146,8 @@
     else if (e.type === "boom") { const x = e.x * TILE + 8, y = e.y * TILE + 8; burst(x, y, "#ffd257", 24, 4); burst(x, y, "#f08a3c", 24, 3); burst(x, y, "#6d7186", 16, 2); if (mine) shake = 4; }
     else if (e.type === "use") burst(e.x + 6, e.y + 6, e.k === "potion" ? "#8fe3f0" : "#ffd257", 16, 1.8);
     else if (e.type === "swing") swings.push({ ...e, life: 9, color: TIER[HWSim.GEAR[me.gear.weapon].tier], tall: HWSim.stats(me).tall });
+    else if (e.type === "zap") { zaps.push({ ...e, life: 12 }); for (const [x, y] of e.to) burst(x, y, ZAP[e.k], 5, 1.8); }
+    else if (e.type === "loot") { const x = e.x * TILE + 8, y = e.y * TILE + 8; for (const c of ["#ffd257", "#fffbe0", "#ff9fc4"]) burst(x, y, c, 18, 3.2); if (e.k) text(x, y - 16, HWSim.nameOf(e.k), "#ffd257", 14); if (mine) shake = 3; }
     else if (e.type === "spawn") burst(e.x, e.y, "#b58cff", 5, 0.8);
     else if (e.type === "spike") { text(e.x, e.y - 2, String(e.dmg), "#d9c5ff"); burst(e.x, e.y + 4, "#c9c1db", 2, 1); }
     else if (e.type === "trapKill") burst(e.x, e.y, MOB_COLOR[e.kind], 8, 1.5);
@@ -163,6 +169,18 @@
     else if (e.type === "bossDown") { shake = 6; for (const c of ["#ffd257", "#ff9fc4", "#8fe3f0", "#ffffff"]) burst(e.x, e.y, c, 40, 5); }
     else if (e.type === "prize") text(e.x + 6, e.y - 22, `${HWSim.nameOf(e.k)} +${e.n}`, DROP[e.k] || "#ffd257", 14);
     else if (e.type === "lair") { const d = e.to - e.from, old = texts.findIndex((q) => q.lair); if (old >= 0) texts.splice(old, 1); text(e.x * TILE + 8, e.y * TILE - 2, `湧き ${d > 0 ? "+" : ""}${d}`, d > 0 ? "#8fff9a" : "#ff9a8a", 12); texts[texts.length - 1].lair = true; }
+  }
+
+  // アクセサリーの自動攻撃：指輪は火の玉の筋、腕輪は広がる輪、鈴は上から落ちるいなずま
+  const ZAP = { xfire: "#ff9a3c", xring: "#d5dae6", xbolt: "#ffe98a" };
+  function drawZap(e) {
+    const k = 1 - e.life / 12; g.strokeStyle = g.fillStyle = ZAP[e.k]; g.globalAlpha = Math.min(1, e.life / 6);
+    if (e.k === "xring") { g.lineWidth = 2; g.beginPath(); g.arc(e.x, e.y, 16 + k * 30, 0, 7); g.stroke(); }
+    else for (const [x, y] of e.to) {
+      if (e.k === "xfire") { const q = Math.min(1, k * 1.8); for (let i = 0; i < 4; i++) { const r = Math.max(0, q - i * 0.1), z = 6 - i; g.fillRect(e.x + (x - e.x) * r - z / 2, e.y + (y - e.y) * r - z / 2, z, z); } }
+      else { g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 70); for (let i = 1; i < 5; i++) g.lineTo(x + (i % 2 ? 7 : -7), y - 70 + i * 14); g.lineTo(x, y); g.stroke(); }
+    }
+    g.globalAlpha = 1; e.life--;
   }
 
   function outlined(str, x, y, color, size) {
@@ -280,6 +298,11 @@
       g.save(); g.translate(snap(p.x) + 6 + dir * 4, snap(p.y) + 9); g.scale(dir, 1); g.rotate(-0.9 + k * 1.9); g.drawImage(HWItems.icon(hold), -1, -15); g.restore();
     }
 
+    for (const id in s.players) {   // まわり石の腕輪：石がまわりを飛んで見える
+      const p = s.players[id]; if (p.down || !HWSim.ACC.some((q) => p.gear[q] === "xring")) continue;
+      for (let i = 0; i < 3; i++) { const a = time / 14 + i * 2.094, x = p.x + 6 + Math.cos(a) * 22, y = p.y + 7 + Math.sin(a) * 14; g.fillStyle = "#1d1424"; g.fillRect(x - 3, y - 3, 6, 6); g.fillStyle = "#9aa3b5"; g.fillRect(x - 2, y - 2, 4, 4); g.fillStyle = "#d5dae6"; g.fillRect(x - 2, y - 2, 2, 2); }
+    }
+    for (const e of zaps) drawZap(e);
     for (const e of swings) {   // 振った範囲をそのまま弧で見せる
       g.globalAlpha = e.life / 9; g.strokeStyle = e.color; g.lineWidth = 3;
       for (const d of [1, -1]) { g.beginPath(); const a = d > 0 ? 0 : Math.PI, sweep = (1 - e.life / 9) * 0.9 + 0.3; g.ellipse(e.x, e.y, e.range, e.tall * 0.8, 0, a - sweep, a + sweep); g.globalAlpha = e.life / 9 * (d === e.dir ? 1 : 0.35); g.stroke(); }
@@ -297,7 +320,7 @@
     g.globalAlpha = 1;
     for (const t of texts) { g.globalAlpha = Math.min(1, t.life / 14); outlined(t.str, t.x, t.y, t.color, t.size); t.y -= 0.35; t.life--; }
     g.globalAlpha = 1;
-    for (const list of [parts, texts, swings]) for (let i = list.length - 1; i >= 0; i--) if (list[i].life <= 0) list.splice(i, 1);
+    for (const list of [parts, texts, swings, zaps]) for (let i = list.length - 1; i >= 0; i--) if (list[i].life <= 0) list.splice(i, 1);
 
     if (me.dig) { g.fillStyle = "#1a1220"; g.fillRect(me.dig.x * TILE, me.dig.y * TILE + 6, 16, 4); g.fillStyle = "#ffd257"; g.fillRect(me.dig.x * TILE + 1, me.dig.y * TILE + 7, 14 * me.dig.n / me.dig.need, 2); }
     if (cursor) {
@@ -321,7 +344,7 @@
 
   // 地図：画面に入ったことのある所だけ描かれる
   const MINI = { [T.SOIL]: "#6b4a36", [T.ROCK]: "#5d6173", [T.BED]: "#211a2a", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#d9c5ff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db", [T.BENCH]: "#ffb27d",
-    [T.IRON]: "#c5cede", [T.HOSHI]: "#9ff5ea", [T.TRUNK]: "#6b4630", [T.LEAF]: "#4f9440", [T.PLANK]: "#c08a5c", [T.BRICK]: "#959db3", [T.CLAY]: "#b9573f", [T.KAWARA]: "#4d70a8", [T.GLASS]: "#bff2ff", [T.LAMP]: "#ffd95e", [T.WOODWALL]: "#6a4a38", [T.STONEWALL]: "#4d5265", [T.DOOR]: "#a8734a", [T.LADDER]: "#a56d3b", [T.CHEST]: "#ffd257", [T.ICHEST]: "#ffd257", [T.COT]: "#e2574c" };
+    [T.IRON]: "#c5cede", [T.HOSHI]: "#9ff5ea", [T.TRUNK]: "#6b4630", [T.LEAF]: "#4f9440", [T.PLANK]: "#c08a5c", [T.BRICK]: "#959db3", [T.CLAY]: "#b9573f", [T.KAWARA]: "#4d70a8", [T.GLASS]: "#bff2ff", [T.LAMP]: "#ffd95e", [T.WOODWALL]: "#6a4a38", [T.STONEWALL]: "#4d5265", [T.DOOR]: "#a8734a", [T.LADDER]: "#a56d3b", [T.CHEST]: "#ffd257", [T.ICHEST]: "#ffd257", [T.TREASURE]: "#ff6fd0", [T.COT]: "#e2574c" };
   // 世界が広いので、1マス1ドットの地図を裏で1枚作り、そこから切り出して見せる
   const whole = document.createElement("canvas"), wc = whole.getContext("2d"), dots = wc.createImageData(W, H), paper = new Uint32Array(dots.data.buffer);
   whole.width = W; whole.height = H;

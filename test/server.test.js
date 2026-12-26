@@ -121,6 +121,11 @@ test("チェスト：開いた人にだけ中身が届き、片方が入れた�
   b.act("open", i); await until(() => b.own.box && b.own.box.slots[0]); a.act("takeAll", i); b.act("takeAll", i); await until(() => !a.own.box.slots[0] && !b.own.box.slots[0]); assert.strictEqual(SIM.count(p, "neba") + SIM.count(q, "neba"), 30);
   b.act("open", null); await until(() => b.own.box === null); for (const v of ["x", -1, 1e9, {}, 1.5]) { b.act("open", v); b.act("stash", v); b.act("takeAll", v); b.act("use", v); } await until(() => b.own.ack === b.n); assert.ok(!b.closed);
 });
+test("宝箱と整理：右クリックであけると全員の地形から消え、アクセサリーは開けた人に届く。整理もサーバーに残る", async (t) => {
+  const srv = await up(t, tmp(t)), a = await joined(srv, "あき"), b = await joined(srv, "ぼぶ"), s = srv.game.s, p = s.players[a.id], i = s.treasure[0], x = i % WD.W, y = Math.floor(i / WD.W); p.inv = 1e9; p.opened = 3; SIM.teleport(p, x * 16 + 2, y * 16 + 1); await until(() => a.last.tp === p.tp);
+  for (const v of ["x", -1, {}, null]) a.act("loot", v, y); a.act("loot", x, y); await until(() => a.own.slots.some((c) => c && c.k === "xhome")); assert.ok(s.tiles[i] !== T.TREASURE); await until(() => a.ev.some((e) => e.type === "loot" && e.k === "xhome")); assert.ok(!b.ev.some((e) => e.type === "loot"));
+  a.act("equip", "s" + p.slots.findIndex((c) => c && c.k === "xhome")); await until(() => a.own.gear.acc1 === "xhome"); p.slots[30] = { k: "soil", n: 3 }; p.slots[20] = { k: "soil", n: 4 }; a.act("sort", null); await until(() => a.own.ack === a.n); assert.ok(p.slots.slice(9).some((c) => c && c.k === "soil" && c.n >= 7)); assert.ok(!p.slots[30]);
+});
 test("ボス：来た・たおした は遠くの人にも届き、弾と動きは近くの人にだけ。前の広さの世界には触らない", async (t) => {
   const dir = tmp(t), old = path.join(dir, "world.json"); fs.writeFileSync(old, "前の世界"); const srv = await up(t, dir), a = await joined(srv, "あき"), b = await joined(srv, "ぼぶ"), s = srv.game.s, p = s.players[a.id], q = s.players[b.id]; p.inv = q.inv = 1e9;
   require("../tools/boss.js").put(s, p, "hanabishi"); SIM.give(p, "hanabi", 1); await until(() => a.last.tp === p.tp); a.act("use", "s9"); await until(() => [a, b].every((c) => c.ev.some((e) => e.type === "bossCome")));

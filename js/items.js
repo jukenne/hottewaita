@@ -65,6 +65,17 @@
     handheld: [4, ".SSSSSSSSSSSSSS", ".SrkkkkkkkkkkCS", ".Srkgggggggg kCS", ".SrkgwggggggkCS", ".SrkggggggggkCS", ".SrkGGGGGGGGkCS", ".SrkkkkkkkkkkCS", ".SSSSSSSSSSSSSS"],
     scarf: [3, "...pppppppp", "..pwpppppppp", ".ppppppppppRp", ".pppRRRRRRppp", "..ppppppppppp", "...ppppppppp", "........pppR", "........pwpR", ".......pppR", ".......pppR", "......p.pp.p"],
   });
+  // 地下の宝箱と、そこから出るアクセサリー
+  Object.assign(ART, {
+    treasure: [3, "...yyyyyyyyyy", "..yRrrrrrrrrRy", ".yRrrrrrrrrrrRy", ".yRrrrrrrrrrrRy", ".yyyyyywwyyyyyy", ".yRRRRywwyRRRRy", ".yRrrrryyrrrrRy", ".yRrrrrrrrrrrRy", ".yRrrrrrrrrrrRy", ".yRRRRRRRRRRRRy", ".yyyyyyyyyyyyyy", "..oo........oo"],
+    compass: [1, "......yyyy", "......y..y", ".....yyyyyy", "...yyqqqqqqyy", "..yyqqqrrqqqyy", "..yqqqqrrqqqqy", ".yyqqqrrrrqqqyy", ".yyqqqrrrrqqqyy", ".yyqqqCCCCqqqyy", ".yyqqqCCCCqqqyy", "..yqqqqCCqqqqy", "..yyqqqCCqqqyy", "...yyqqqqqqyy", ".....yyyyyy"],
+    ring: [1, "......rrr", ".....rwyor", ".....ryyor", "......ror", "....11222233", "...112....233", "..112......233", "..12........23", "..12........23", "..12........23", "..122......223", "...122....223", "....22222233", "......3333"],
+    bracelet: [2, ".....sss", "....sttsS", "....stsSS", ".....SSS.222", "...11.....2223", "..11........23", ".11..........3", ".1............", ".12..........sss", ".12.........sttS", "..sss.......stsS", ".sttsS.....2.SSS", ".stsSS22222233", "..SSS.333333"],
+    bell: [1, ".......33", "......3..3", "......1223", "....11222233", "...1122222233", "...1w22222233", "...1w22222233", "..11w222222233", "..11w222222233", "..112222222233", ".11222222222233", ".33333333333333", "......kyk", ".......k"],
+    glove: [1, ".....11.11", "....1121121", "....1121121.11", "....1121121122", ".1..1121121122", "111.1222222122", "1121122222222", ".11222222222", "..1222222223", "..1222222233", "...22222233", "...33333333", "...fffffff", "...eeeeeee"],
+    necklace: [1, "..yy........yy", ".y............y", ".y............y", ".y............y", "..y..........y", "..yy........yy", "....yy....yy", "......yyyy", ".....11.22", "....1w122223", "....11222223", ".....122223", "......2233", ".......33"],
+    fang: [1, "..yy........yy", ".y............y", ".y............y", "..y..........y", "...yy......yy", ".....hhhhhh", ".....HHHHHH", ".....111222", ".....111222", "......11223", "......1123", "......1123", ".......13", ".......1"],
+  });
   for (const k in ART) for (let i = 1; i < ART[k].length; i++) ART[k][i] = ART[k][i].replace(/ /g, ".").slice(0, 16);
   for (const a of Object.values(ART)) for (let i = 1; i < a.length; i++) a[i] = a[i].padEnd(16, ".");
   // 1マスを埋めるブロックの模様。世界に置いた絵とアイテムの絵の両方に使う。r(色, x, y, 幅, 高さ)
@@ -93,6 +104,8 @@
   Object.assign(LOOK, { iron: ["nugget", IRON], hoshi: ["star", METAL[4]], hane: ["feather", HANE], w2c: ["spear", IRON], w4a: ["sword", METAL[4]], w4b: ["hammer", METAL[4]],
     m0: ["charm", ["#c9b9a0", "#94836c", "#5f5242"]], m1a: ["charm", ["#ffb0a8", "#e2574c", "#7c2a2a"]], m2a: ["charm", ["#ddffff", "#69cfe6", "#2c7596"]], m2b: ["charm", METAL[2]], m3a: ["charm", HANE], m3b: ["charm", ["#ffd2a0", "#f08a3c", "#94401c"]], m4a: ["charm", METAL[4]] });
   for (const i of [1, 2, 3, 4]) { LOOK["p" + i] = ["pick", METAL[i]]; LOOK["a" + i] = ["armor", METAL[i]]; LOOK["b" + i] = ["boots", METAL[i]]; }
+
+  Object.assign(LOOK, { xhome: ["compass", METAL[2]], xfire: ["ring", METAL[2]], xring: ["bracelet", METAL[1]], xbolt: ["bell", METAL[2]], xdig: ["glove", ["#e8c088", "#b98350", "#74492c"]], xwind: ["feather", ["#ffffff", "#a8e8c8", "#4a9a80"]], xlife: ["necklace", ["#ffb0b8", "#e23c50", "#7c1a30"]], xhunt: ["fang", ["#ffffff", "#e8dcc0", "#a89470"]] });
 
   const cache = {}, urls = {};
   // shadow: 作り方をまだ知らない物は、形だけの影で見せる

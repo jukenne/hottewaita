@@ -9,7 +9,7 @@ const VIEW = { x: 27 * TILE, y: 18 * TILE };   // この範囲の敵・落とし
 const MAX_ONLINE = 10, MAX_PEOPLE = 40, IDLE = 90;
 const PRIVATE = new Set(["found", "unlock", "wave", "waveEnd", "coreUp", "craft", "tooHard", "wake", "full", "pick", "equip", "notEmpty", "prize"]);   // 本人だけに見せる知らせ
 const NEWS = new Set(["bossCome", "bossDown", "bossGone"]);   // どこにいても、全員にとどく知らせ
-const GUESSED = new Set(["move", "quick", "takeAll", "equip", "stash"]);   // 画面側が先に動かしておく操作（知らせも画面側で出ている）
+const GUESSED = new Set(["move", "quick", "takeAll", "equip", "stash", "sort"]);   // 画面側が先に動かしておく操作（知らせも画面側で出ている）
 const ROOM = 600;   // 動いてよい距離のたくわえ（ドット）。時間でたまり、動いた分だけ減る。通信が一瞬止まって、位置がまとめて届いても押し戻さない
 const r1 = (v) => Math.round(v * 10) / 10;
 
@@ -84,6 +84,8 @@ function createGame(s) {
     equip: (id, a) => isStr(a[0]) && SIM.equip(s, id, a[0]),
     takeAll: (id, a) => SIM.takeAll(s, id, a[0]),
     stash: (id, a) => SIM.stash(s, id, a[0]),
+    sort: (id, a) => SIM.sort(s, id, a[0]),
+    loot: (id, a) => SIM.loot(s, id, a[0], a[1]),
     use: (id, a) => isStr(a[0]) && SIM.use(s, id, a[0]),
     open: (id, a) => { conns.get(id).box = Number.isInteger(a[0]) ? a[0] : null; },   // どのチェストを開いているか。中身は開いている人にだけ配る
     craft: (id, a) => isStr(a[0]) && SIM.craft(s, id, a[0]),
@@ -104,7 +106,7 @@ function createGame(s) {
   function spread(list) {
     for (const e of list) {
       if (e.type === "jump") continue;
-      const tile = ["chip", "dug", "place", "tooHard", "lair", "boom", "notEmpty"].includes(e.type), src = s.players[e.who];
+      const tile = ["chip", "dug", "place", "tooHard", "lair", "boom", "notEmpty", "loot"].includes(e.type), src = s.players[e.who];
       const x = e.x === undefined ? src && src.x : tile ? e.x * TILE : e.x, y = e.y === undefined ? src && src.y : tile ? e.y * TILE : e.y;
       for (const c of conns.values()) {
         const p = s.players[c.pid];
