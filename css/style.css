@@ -31,17 +31,26 @@ button:focus-visible { outline: 2px solid var(--gold); }
 #menu { display: flex; gap: 8px; margin-top: auto; } #menu button { flex: 1; padding: 4px; white-space: nowrap; }
 footer { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .bars { width: 140px; }
-#craftOpen { white-space: nowrap; padding: 10px 12px; } #craftOpen.ready { background: #a5642a; border-color: var(--gold); animation: glow 1s infinite alternate; }
+#bagOpen { white-space: nowrap; padding: 10px 12px; } #bagOpen.ready { background: #a5642a; border-color: var(--gold); animation: glow 1s infinite alternate; }
 #hotbar { display: flex; gap: 6px; }
-.slot { min-width: 78px; padding: 2px 8px; text-align: center; line-height: 1.35; } .slot small { display: block; font-size: 16px; color: var(--dim); }
-.slot.on { border-color: var(--gold); background: #6d5188; } .slot.none { opacity: .5; }
-#bag { display: flex; gap: 14px; margin-left: auto; } #bag b { font-weight: normal; color: var(--gold); }
-#craft { position: absolute; right: 8px; top: 8px; bottom: 8px; width: 47%; min-width: 400px; background: #2a1e30f5; border: 2px solid var(--gold); padding: 8px 12px; overflow-y: auto; scrollbar-color: #8267a0 #17101b; }
-#craft header { display: flex; justify-content: space-between; align-items: center; } #craft header button { padding: 0 10px; }
-#gear h3 { margin: 6px 0 2px; } #gear .item { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; align-items: center; padding: 3px 8px; border: 2px solid var(--line); margin-bottom: 3px; background: #21172680; }
-#gear .item.worn { border-color: var(--gold); } #gear .item.unknown { opacity: .45; } #gear .item.can { border-color: var(--green); }
-#gear .t1 { color: #ffb27d; } #gear .t2 { color: #fff09a; } #gear .t3 { color: #c79bff; }
-#gear small { font-size: 16px; color: var(--dim); } #gear .cost span { margin-right: 10px; } #gear button { min-width: 88px; } #gear .item > div { min-width: 0; }
+/* 持ち物の画面。右半分に出して、真ん中のキャラは隠さない */
+#window { position: absolute; right: 8px; top: 8px; bottom: 8px; width: 47%; min-width: 430px; background: #2a1e30f5; border: 2px solid var(--gold); padding: 8px 12px; overflow-y: auto; scrollbar-color: #8267a0 #17101b; }
+#window header { display: flex; justify-content: space-between; align-items: center; } #window header button { padding: 0 10px; }
+#window h3 small { font-size: 16px; opacity: .7; } #window #makeTitle { margin-top: 10px; border-top: 2px dashed var(--line); padding-top: 8px; } #makeNote { color: var(--violet); }
+.wear { display: flex; align-items: center; gap: 12px; } #face { image-rendering: pixelated; background: #17101b; border: 2px solid var(--line); flex: none; } #stats { color: var(--dim); line-height: 1.35; }
+.grid { display: flex; flex-wrap: wrap; gap: 5px; min-height: 48px; } #worn { flex: none; } #make { display: flex; flex-wrap: wrap; gap: 0 18px; } #make h3 { margin: 4px 0 2px; }
+/* アイテムの枠。絵は16ドットを2倍で見せる */
+.cell { position: relative; width: 48px; height: 48px; padding: 0; background: #17101b; border: 2px solid var(--line); flex: none; }
+.cell img { width: 32px; height: 32px; image-rendering: pixelated; display: block; margin: auto; pointer-events: none; }
+.cell b { position: absolute; right: 2px; bottom: -2px; font-weight: normal; font-size: 16px; text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000; pointer-events: none; }
+.cell i { position: absolute; left: 3px; top: -3px; font-style: normal; color: var(--dim); pointer-events: none; }
+.cell:hover:not(:disabled) { background: #43314e; border-color: #8267a0; }
+.cell.worn { border-color: var(--gold); } .cell.can { border-color: var(--green); background: #1d2f22; } .cell.dim img { opacity: .4; } .cell.far { border-style: dashed; }
+.cell.on { border-color: var(--gold); background: #6d5188; } .cell.shadow { background: #3a2c44; }
+#tip { position: fixed; z-index: 9; width: 300px; background: #120c16f8; border: 2px solid var(--gold); padding: 8px 12px; pointer-events: none; line-height: 1.4; }
+#tip .kind { color: var(--dim); float: right; } #tip .up { color: var(--green); } #tip .down { color: var(--red); } #tip .do { color: var(--gold); border-top: 2px dashed var(--line); margin-top: 6px; padding-top: 4px; }
+.t1 { color: #ffb27d; } .t2 { color: #fff09a; } .t3 { color: #c79bff; }
+.cost { display: flex; flex-wrap: wrap; gap: 2px 12px; } .cost span { display: inline-flex; align-items: center; gap: 4px; } .cost img { width: 16px; height: 16px; image-rendering: pixelated; }
 #toast { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 4px 16px; background: #2a1e30ee; border: 2px solid var(--gold); opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
 #toast.show { opacity: 1; }
 #title { position: absolute; inset: 0; background: #17101be0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; }
@@ -50,6 +59,9 @@ h1 { font-size: 64px; font-weight: normal; line-height: 1.2; } .dig { color: #e0
 @media (prefers-reduced-motion: reduce) { #upgrade.ready { animation: none; } }
 #here h2 { display: flex; justify-content: space-between; }
 #map { width: 100%; image-rendering: pixelated; display: block; border: 2px solid var(--line); }
-.slot.locked { opacity: .35; }
 #title p.offline { color: var(--gold); border: 2px solid var(--gold); padding: 8px 20px; }
 #advice { min-height: 0; }
+#spare:empty::before { content: "まだない"; color: var(--dim); opacity: .6; align-self: center; }
+/* 縦に余裕がある画面では、絵を3倍で大きく見せる */
+@media (min-height: 780px) { #window .cell { width: 58px; height: 58px; } #window .cell img { width: 48px; height: 48px; } #window .grid { min-height: 58px; } #make { gap: 4px 18px; } }
+#window:not([hidden]) ~ #toast { left: 26%; }   /* 画面を開いている間は、見出しにかぶらない左側に出す */

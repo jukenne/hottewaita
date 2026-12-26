@@ -54,7 +54,8 @@
       g.fillStyle = "#2f7fa8"; g.fillRect(px + 1, py + 10, 14, 6);
       g.fillStyle = "#5fd0d6"; g.fillRect(px + 2, py + 9 - lift, 4, 5); g.fillRect(px + 7, py + 7 + lift, 3, 7); g.fillRect(px + 11, py + 9, 3, 5);
       g.fillStyle = "#d8fbff"; g.fillRect(px + 4, py + 5 - lift * 2, 1, 1); g.fillRect(px + 12, py + 4 + lift * 2, 1, 1);
-    } else if (t === T.TRAP) {
+    } else if (t === T.BENCH) g.drawImage(HWItems.icon("bench"), px, py + 2, TILE, TILE);
+    else if (t === T.TRAP) {
       const r = time / 12, cx = px + 8, cy = py + 8;
       g.strokeStyle = "#e8e2f2"; g.lineWidth = 2; g.beginPath();
       for (let i = 0; i < 4; i++) { const a = r + i * Math.PI / 4, dx = Math.cos(a) * 7, dy = Math.sin(a) * 7; g.moveTo(cx - dx, cy - dy); g.lineTo(cx + dx, cy + dy); }
@@ -83,14 +84,12 @@
   }
   const text = (x, y, str, color, size) => { texts.push({ x, y, str, color, size: size || 8, life: 48 }); if (texts.length > 60) texts.shift(); };
 
-  const TILE_COLOR = { [T.SOIL]: "#9c6a45", [T.ROCK]: "#83889e", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#b58cff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db" };
-  const MOB_COLOR = { slime: "#8fd45a", jelly: "#8fe3f0", roller: "#9aa3b5" }, DROP = { neba: "#c9ff8a", shizuku: "#d8fbff", stone: "#c3c9d8", copper: "#f0935a", hikari: "#ffe98a", yami: "#b48aff" };
+  const TILE_COLOR = { [T.SOIL]: "#9c6a45", [T.ROCK]: "#83889e", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#b58cff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db", [T.BENCH]: "#9c6a45" };
+  const MOB_COLOR = { slime: "#8fd45a", jelly: "#8fe3f0", roller: "#9aa3b5" }, DROP = { neba: "#c9ff8a", shizuku: "#d8fbff", stone: "#c3c9d8", copper: "#f0935a", hikari: "#ffe98a", yami: "#b48aff", soil: "#c78d56" };
   function onEvent(e, me) {
     if (e.type === "hit") { text(e.x, e.y - 2, String(e.dmg), "#fff6e0"); burst(e.x, e.y + 4, "#fff6e0", 3, 1.2); }
     else if (e.type === "kill") {
       burst(e.x, e.y, MOB_COLOR[e.kind], 10, 1.8);
-      // 落とし物は自動で手もとに飛んでくる（見た目だけ。素材はもう増えている）
-      for (let i = 0; i < e.n; i++) parts.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 3, vy: -2.5, life: 60, home: me, color: DROP[e.drop], big: true });
     } else if (e.type === "chip") burst(e.x * TILE + 8, e.y * TILE + 8, TILE_COLOR[e.tile], 2, 1);
     else if (e.type === "dug") burst(e.x * TILE + 8, e.y * TILE + 8, TILE_COLOR[e.tile], 9, 1.6);
     else if (e.type === "swing") swings.push({ ...e, life: 9, color: TIER[HWSim.GEAR[me.gear.weapon].tier], tall: HWSim.stats(me).tall });
@@ -103,8 +102,12 @@
     } else if (e.type === "warp") { burst(e.x + 6, e.y + 7, "#c3a4ff", 20, 2); cam.ready = false; }
     else if (e.type === "unlock") { shake = 4; burst(me.x + 6, me.y, "#ffe98a", 40, 3); }
     else if (e.type === "ouch") { shake = 2; burst(e.x + 6, e.y + 6, "#e2574c", 6, 1.4); }
-    else if (e.type === "ore") { text(e.x * TILE + 8, e.y * TILE - 2, `${HWSim.MATERIALS[e.k]} +${e.n}`, DROP[e.k], 12); for (let i = 0; i < e.n; i++) parts.push({ x: e.x * TILE + 8, y: e.y * TILE + 8, vx: (Math.random() - 0.5) * 3, vy: -2, life: 60, home: me, color: DROP[e.k], big: true }); }
-    else if (e.type === "craft") burst(e.x + 6, e.y + 4, TIER[HWSim.GEAR[e.key].tier], 30, 2.6);
+    else if (e.type === "pick") {   // 続けて拾った同じ物は、1つの表示に足していく
+      const old = texts.find((q) => q.pick === e.k && q.life > 12), str = (n) => `${HWSim.MATERIALS[e.k].name} +${n}`;
+      if (old) { old.n += e.n; old.str = str(old.n); old.life = 48; }
+      else { text(me.x + 6, me.y - 6 - 11 * texts.filter((q) => q.pick).length, str(e.n), DROP[e.k] || "#fff6e0", 10); Object.assign(texts[texts.length - 1], { pick: e.k, n: e.n }); }
+    }
+    else if (e.type === "craft") burst(e.x + 6, e.y + 4, HWSim.GEAR[e.key] ? TIER[HWSim.GEAR[e.key].tier] : "#ffd257", HWSim.GEAR[e.key] ? 30 : 10, 2.6);
     else if (e.type === "jump" && e.air) burst(e.x + 6, e.y + 14, "#d8fbff", 8, 1.2);
     else if (e.type === "wave") shake = 5;
     else if (e.type === "lair") { const d = e.to - e.from, old = texts.findIndex((q) => q.lair); if (old >= 0) texts.splice(old, 1); text(e.x * TILE + 8, e.y * TILE - 2, `湧き ${d > 0 ? "+" : ""}${d}`, d > 0 ? "#8fff9a" : "#ff9a8a", 12); texts[texts.length - 1].lair = true; }
@@ -159,12 +162,29 @@
       if (m.hp < m.maxHp) { g.fillStyle = "#1a1220"; g.fillRect(m.x - 1, m.y - 6, 14, 3); g.fillStyle = "#ff7a6b"; g.fillRect(m.x, m.y - 5, 12 * m.hp / m.maxHp, 1); }
     }
 
+    for (const d of s.drops) {   // 落ちている物：半分の大きさで、ふわふわ浮かせて目立たせる
+      if (d.x < cam.x - 20 || d.x > cam.x + VW + 20 || d.y < cam.y - 20 || d.y > cam.y + VH + 20) continue;
+      if (d.t > HWSim.TUNE.drop.life - 600 && Math.floor(time / 8) % 2) continue;   // 消える10秒前から点滅
+      const y = d.y - 2 + (d.ground ? Math.sin(time / 14 + d.id) * 1.5 : 0);
+      g.globalAlpha = 0.25; g.fillStyle = DROP[d.k] || "#fff6e0"; g.beginPath(); g.arc(d.x + 4, y + 5, 7, 0, 7); g.fill(); g.globalAlpha = 1;
+      g.drawImage(HWItems.icon(d.k), snap(d.x - 1), snap(y), 10, 10);
+      if (d.n > 1) outlined(String(d.n), d.x + 11, y + 11, "#fff6e0", 8);
+    }
+
     for (const id in s.players) {
       const p = s.players[id];
       if (p.down) { outlined("ばたんきゅー…", p.x + 6, p.y - 4, "#fff6e0", 10); g.save(); g.translate(p.x + 6, p.y + 8); g.rotate(Math.PI / 2); g.drawImage(HWSprites.get("idle"), -8, -8); g.restore(); continue; }
       if (p.inv && Math.floor(p.inv / 4) % 2) continue;
       const moving = Math.abs(p.vx) > 0.3 && Math.floor(time / 7) % 2;
       g.drawImage(HWSprites.get(moving || !p.ground ? "walk" : "idle", { flip: p.dir < 0, suit: HWSim.GEAR[p.gear.armor].tier }), snap(p.x) - 2, snap(p.y) - 2);
+    }
+
+    // 手に持った道具：攻撃中は武器、掘っているときはつるはしを振って見せる
+    for (const id in s.players) {
+      const p = s.players[id], hold = p.swing ? p.gear.weapon : p.dig ? p.gear.pick : "";
+      if (!hold || p.down) continue;
+      const dir = hold === p.gear.pick && p.dig ? Math.sign(p.dig.x * TILE + 8 - p.x - 6) || p.dir : p.dir, k = p.swing ? 1 - p.swing / 10 : (time % 14) / 14;
+      g.save(); g.translate(snap(p.x) + 6 + dir * 4, snap(p.y) + 9); g.scale(dir, 1); g.rotate(-0.9 + k * 1.9); g.drawImage(HWItems.icon(hold), -1, -15); g.restore();
     }
 
     for (const e of swings) {   // 振った範囲をそのまま弧で見せる
@@ -201,7 +221,7 @@
   }
 
   // 地図：画面に入ったことのある所だけ描かれる
-  const MINI = { [T.SOIL]: "#6b4a36", [T.ROCK]: "#5d6173", [T.BED]: "#211a2a", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#d9c5ff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db" };
+  const MINI = { [T.SOIL]: "#6b4a36", [T.ROCK]: "#5d6173", [T.BED]: "#211a2a", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#d9c5ff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db", [T.BENCH]: "#ffb27d" };
   function minimap(cv, s, me, seen) {
     const c = cv.getContext("2d");
     if (cv.width !== W) { cv.width = W; cv.height = H; }

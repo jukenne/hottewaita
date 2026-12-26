@@ -2,8 +2,8 @@
 (function (root) {
   "use strict";
   const TILE = 16, W = 160, H = 96, SKY = 14;   // SKY より上はずっと空
-  // SOIL〜BED と鉱石（COPPER 銅・ORE ひかり石・YAMI やみ水晶）は壁。PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）はすり抜ける
-  const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8, COPPER: 9, YAMI: 10 };
+  // SOIL〜BED と鉱石（COPPER 銅・ORE ひかり石・YAMI やみ水晶）は壁。PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）・BENCH（作業台）はすり抜ける
+  const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8, COPPER: 9, YAMI: 10, BENCH: 11 };
   // 深さの層。top はその層が始まる行。hard は土や岩の硬さの倍率。mobs は自然に湧く敵の割合
   const LAYERS = [
     { name: "地上と浅い土", top: 0, lv: 1, hard: 1, mobs: { slime: 1 } },

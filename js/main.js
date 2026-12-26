@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const SIM = HWSim, { T, TILE, W, H, LAYERS, layerAt, get } = HWWorld, $ = (id) => document.getElementById(id);
-  const ME = "me", SAVE = "hw.save.v3", ORDER = ["plat", "soil", "core", "trap", "moss"];
+  const ME = "me", SAVE = "hw.save.v3", ORDER = ["plat", "soil", "bench", "core", "trap", "moss"];
   let s, playing = false, item = "plat", mouse = null, held = { l: false, r: false }, resetArm = 0;
   const keys = new Set();
   let jumpPressed = false;
@@ -31,14 +31,14 @@
   // ---- 操作 ----
   const KEY = { KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right", KeyS: "down", ArrowDown: "down", KeyW: "jump", ArrowUp: "jump", Space: "jump", KeyR: "warp" };
   addEventListener("keydown", (e) => {
+    if (e.code === "Tab" && playing) { e.preventDefault(); if (!e.repeat) toggleBag(); return; }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (!playing) return;
     if (KEY[e.code]) { if (KEY[e.code] === "jump" && !e.repeat) jumpPressed = true; keys.add(e.code); e.preventDefault(); }
     if (e.repeat) return;
-    const n = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].indexOf(e.code);
+    const n = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6"].indexOf(e.code);
     if (n >= 0) choose(ORDER[n]);
-    if (e.code === "KeyC") toggleCraft();
-    if (e.code === "Escape") toggleCraft(false);
+    if (e.code === "Escape") toggleBag(false);
     if (e.code === "KeyE") upgrade();
     if (e.code === "KeyM") sound();
   });
@@ -52,13 +52,13 @@
   const aim = () => { mouse = spot && { x: Math.floor((spot.x + HWRender.cam.x) / TILE), y: Math.floor((spot.y + HWRender.cam.y) / TILE) }; };
   cv.addEventListener("pointermove", point);
   cv.addEventListener("pointerleave", () => { spot = mouse = null; });
-  cv.addEventListener("pointerdown", (e) => { point(e); if (e.button === 0) held.l = true; if (e.button === 2) held.r = true; });
+  cv.addEventListener("pointerdown", (e) => { point(e); if (e.button === 0) held.l = true; if (e.button === 2) { if (get(s.tiles, mouse.x, mouse.y) === T.BENCH && SIM.inReach(me(), mouse.x, mouse.y)) toggleBag(true); else held.r = true; } });
   addEventListener("pointerup", (e) => { if (e.button === 0) held.l = false; if (e.button === 2) held.r = false; });
   addEventListener("contextmenu", (e) => e.preventDefault());
   cv.addEventListener("wheel", (e) => { const list = ORDER.filter((k) => !SIM.ITEMS[k].late || me().unlocked); item = list[(list.indexOf(item) + (e.deltaY > 0 ? 1 : list.length - 1)) % list.length]; e.preventDefault(); }, { passive: false });
 
   // step の外で起きたことは、その場で演出に回す（次の step で消えるため）
-  const toggleCraft = (on) => { $("craft").hidden = on === undefined ? !$("craft").hidden : !on; craftKey = ""; craftPanel(); };
+  const toggleBag = (on) => { $("window").hidden = on === undefined ? !$("window").hidden : !on; bagKey = ""; bagPanel(); };
   const upgrade = () => { if (SIM.upgradeCore(s, ME)) events(); };
   const sound = () => { HWSound.toggle(); $("sound").textContent = "音 " + (HWSound.on ? "あり" : "なし"); };
   $("sound").textContent = "音 " + (HWSound.on ? "あり" : "なし");
@@ -66,77 +66,125 @@
   const click = (id, fn) => $(id).addEventListener("click", () => { fn(); $(id).blur(); });
   click("start", () => { HWSound.unlock(); $("title").hidden = true; playing = true; });
   click("upgrade", upgrade);
-  click("craftOpen", () => playing && toggleCraft());
-  click("craftClose", () => toggleCraft(false));
+  click("bagOpen", () => playing && toggleBag());
+  click("bagClose", () => toggleBag(false));
   click("sound", sound);
   click("reset", () => {   // 2回押しで実行（まちがい防止）
     if (Date.now() - resetArm > 3000) { resetArm = Date.now(); $("reset").textContent = "本当に消す?"; setTimeout(() => { $("reset").textContent = "さいしょから"; }, 3000); return; }
-    resetArm = 0; $("reset").textContent = "さいしょから"; fresh(); item = "plat"; save(); toggleCraft(false);
+    resetArm = 0; $("reset").textContent = "さいしょから"; fresh(); item = "plat"; save(); toggleBag(false);
   });
 
   // ---- パネル ----
   function toast(str) { $("toast").textContent = str; $("toast").classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").classList.remove("show"), 2600); }
   const set = (el, str) => { if (el.textContent !== str) el.textContent = str; };
   const bar = (sel, v, str) => { const el = document.querySelector(sel); el.firstElementChild.style.transform = `scaleX(${Math.max(0, Math.min(1, v))})`; set(el.lastElementChild, str); };
+  // ---- アイテムの枠と、マウスを乗せたときの説明 ----
+  const costSpan = (k, n) => `<span class="${me().bag[k] >= n ? "enough" : "short"}"><img src="${HWItems.url(k)}" alt="">${SIM.MATERIALS[k].name} ${me().bag[k]}/${n}</span>`;
+  // tip は「種類:名前」。説明の中身は、乗せたときに今の状態から作る
+  function cell(key, tip, opt) {
+    const b = document.createElement("button"), img = document.createElement("img");
+    b.className = "cell " + (opt.cls || ""); b.dataset.tip = tip + ":" + key;
+    img.src = HWItems.url(key, opt.shadow); img.alt = opt.shadow ? "???" : (SIM.GEAR[key] || SIM.ITEMS[key] || SIM.MATERIALS[key]).name;
+    b.append(img);
+    if (opt.n !== undefined) { const c = document.createElement("b"); c.textContent = opt.n; b.append(c); }
+    if (opt.on) b.onclick = (e) => { opt.on(e); b.blur(); };
+    return b;
+  }
   const slots = ORDER.map((k, i) => {
-    const b = document.createElement("button"); b.className = "slot"; b.innerHTML = `${i + 1} ${SIM.ITEMS[k].name}<small></small>`;
-    b.onclick = () => { choose(k); b.blur(); }; $("hotbar").append(b); return b;
+    const b = cell(k, "slot", { n: 0, on: () => choose(k) }), n = document.createElement("i");
+    n.textContent = i + 1; b.append(n); $("hotbar").append(b); return b;
   });
-  // ---- 装備づくりの画面 ----
-  const spec = (d) => ({
-    weapon: () => `強さ${d.atk}・速さ${(60 / d.interval).toFixed(1)}回/秒・範囲${d.range}・${d.targets}体まで`,
-    pick: () => `掘る速さ ${d.dig}倍`, armor: () => `体力 ${d.hp}`, boots: () => `走る速さ ${d.run}倍`,
-  })[d.slot]();
-  let craftKey = "";
-  function craftPanel() {
-    const p = me(), keys = Object.keys(SIM.GEAR), any = keys.some((k) => SIM.canCraft(p, k));
-    $("craftOpen").classList.toggle("ready", any);
-    if ($("craft").hidden) return;
-    const key = JSON.stringify([p.gear, p.owned, p.found, p.bag]);
-    if (key === craftKey) return;   // 変わったときだけ作りなおす（ボタンを押しそこねないように）
-    craftKey = key;
-    const box = $("gear"), top = $("craft").scrollTop;
-    box.replaceChildren();
-    for (const slot in SIM.SLOTS) {
-      const h = document.createElement("h3"); h.textContent = SIM.SLOTS[slot]; box.append(h);
-      let hidden = 0;
-      for (const k of keys.filter((q) => SIM.GEAR[q].slot === slot && (SIM.GEAR[q].tier || p.gear[slot] === q))) {
-        const d = SIM.GEAR[k], row = document.createElement("div"), text = document.createElement("div"), worn = p.gear[slot] === k, can = SIM.canCraft(p, k);
-        row.className = "item" + (worn ? " worn" : can ? " can" : "");
-        if (!SIM.known(p, k)) { hidden++; continue; }
-        const cost = p.owned[k] ? "" : `<div class="cost">${Object.entries(d.cost).map(([m, n]) => `<span class="${p.bag[m] >= n ? "enough" : "short"}">${SIM.MATERIALS[m]} ${Math.min(n, p.bag[m])}/${n}</span>`).join("")}</div>`;
-        text.innerHTML = `<span class="t${d.tier}">${d.name}</span> <small>${d.desc || ""}</small><br><small>${spec(d)}</small>${cost}`;
-        const b = document.createElement("button");
-        b.textContent = worn ? "装備中" : p.owned[k] ? "装備する" : "作る"; b.disabled = worn || (!p.owned[k] && !can);
-        b.onclick = () => { if (p.owned[k] ? SIM.equip(s, ME, k) : SIM.craft(s, ME, k)) { events(); craftKey = ""; craftPanel(); } };
-        row.append(text, b); box.append(row);
-      }
-      if (hidden) { const e = document.createElement("div"); e.className = "item unknown"; e.textContent = `??? あと${hidden}種類（新しい素材を見つけると分かる）`; box.append(e); }
+  const SPEC = {
+    weapon: [["強さ", "atk"], ["速さ", "interval", (v) => (60 / v).toFixed(1) + "回/秒", true], ["範囲", "range"], ["いちどに当たる数", "targets"]],
+    pick: [["掘る速さ", "dig", (v) => v + "倍"]], armor: [["体力", "hp"]],
+    boots: [["走る速さ", "run", (v) => v + "倍"], ["ジャンプ力", "jump", (v) => v + "倍"], ["空中ジャンプ", "airJumps", (v) => v + "回"]],
+  };
+  // 装備の性能。いま着ている物と比べて、上がるなら▲、下がるなら▼
+  function specHtml(key) {
+    const d = SIM.GEAR[key], now = SIM.GEAR[me().gear[d.slot]];
+    return SPEC[d.slot].map(([label, k, f, low]) => {
+      const diff = (d[k] - now[k]) * (low ? -1 : 1), show = f || String;
+      return `${label} ${show(d[k])}${diff ? ` <span class="${diff > 0 ? "up" : "down"}">${diff > 0 ? "▲" : "▼"} いま ${show(now[k])}</span>` : ""}`;
+    }).join("<br>");
+  }
+  function tipHtml(kind, key) {
+    const p = me(), g = SIM.GEAR[key], m = SIM.MATERIALS[key], r = SIM.recipe(key), head = (name, right, tier) => `<span class="kind">${right}</span><span class="t${tier || 0}">${name}</span><br>`;
+    if (kind === "slot") {
+      const d = SIM.ITEMS[key];
+      if (d.late && !p.unlocked) return head("???", "") + "まだ作り方が分からない。もっと深くに手がかりがあるらしい。";
+      return head(d.name, "置く物") + (d.desc || m.desc) + `<div class="do">右クリックで置く（あと${p.bag[d.use]}こ）</div>`;
     }
-    $("craft").scrollTop = top;
+    if (kind === "item") return head(m.name, p.bag[key] + "こ") + m.desc + (SIM.ITEMS[key] ? `<div class="do">${ORDER.indexOf(key) + 1}キーか、クリックで手に持つ</div>` : "");
+    if (kind === "worn" || kind === "spare") return head(g.name, SIM.SLOTS[g.slot], g.tier) + (g.desc ? g.desc + "<br>" : "") + specHtml(key) + `<div class="do">${kind === "worn" ? "装備中" : "クリックで装備する"}</div>`;
+    if (!SIM.known(p, key)) return head("???", g ? SIM.SLOTS[g.slot] : "道具") + (r.late ? "まだ作り方が分からない。もっと深くに手がかりがあるらしい。" : "新しい鉱石を見つけると、作り方が分かる。");
+    const act = !SIM.canPay(p, r.cost) ? "素材が足りない" : !r.hand && !SIM.nearBench(s, p) ? "作業台の近くで作れる" : g ? "クリックで作って装備する" : "クリックで作る（Shift で5こ）";
+    return head(g ? g.name : m.name, g ? SIM.SLOTS[g.slot] : `持っている数 ${p.bag[key]}`, g && g.tier) + (g ? (g.desc ? g.desc + "<br>" : "") + specHtml(key) : m.desc)
+      + `<div class="do">必要な素材<div class="cost">${Object.entries(r.cost).map(([k, n]) => costSpan(k, n)).join("")}</div></div><div class="do">${act}</div>`;
+  }
+  let point2 = null;
+  function showTip() {   // パネルを作りなおしても説明が消えないよう、毎回マウスの下を調べる
+    const el = point2 && document.elementFromPoint(point2.x, point2.y), c = el && el.closest("[data-tip]"), tip = $("tip");
+    tip.hidden = !c || !playing;
+    if (tip.hidden) return;
+    const [kind, key] = c.dataset.tip.split(":"), html = tipHtml(kind, key);
+    if (showTip.html !== html) { showTip.html = html; tip.innerHTML = html; }
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    const r = c.getBoundingClientRect(), below = r.bottom + 8 + h < innerHeight;   // 枠の下か上に出す（横に出すと、見比べたい隣の絵が隠れる）
+    tip.style.left = Math.max(4, Math.min(innerWidth - w - 4, r.left)) + "px";
+    tip.style.top = Math.max(4, below ? r.bottom + 8 : r.top - h - 8) + "px";
+  }
+  addEventListener("pointermove", (e) => { point2 = { x: e.clientX, y: e.clientY }; showTip(); });
+  // ---- 持ち物と、作る画面（TAB）----
+  let bagKey = "";
+  function bagPanel() {
+    const p = me(), near = SIM.nearBench(s, p), can = (k) => SIM.canCraft(p, k) && (SIM.recipe(k).hand || near), gearKeys = Object.keys(SIM.GEAR);
+    $("bagOpen").classList.toggle("ready", gearKeys.some((k) => SIM.canCraft(p, k)) || (!p.did["make:bench"] && SIM.canCraft(p, "bench")));
+    if ($("window").hidden) return;
+    const key = JSON.stringify([p.gear, p.owned, p.found, p.bag, p.unlocked, near]);
+    if (key === bagKey) return;   // 変わったときだけ作りなおす（クリックを取りこぼさないように）
+    bagKey = key;
+    const redo = () => { events(); bagKey = ""; bagPanel(); showTip(); };
+    const make = (k) => (e) => { for (let i = e.shiftKey && SIM.MAKE[k] ? 5 : 1; i > 0; i--) SIM.craft(s, ME, k); redo(); };
+    const f = $("face").getContext("2d"); f.imageSmoothingEnabled = false; f.clearRect(0, 0, 64, 64); f.drawImage(HWSprites.get("idle", { suit: SIM.GEAR[p.gear.armor].tier }), 0, -2, 64, 64);
+    $("worn").replaceChildren(...Object.keys(SIM.SLOTS).map((k) => cell(p.gear[k], "worn", { cls: "worn" })));
+    const st = SIM.stats(p); $("stats").innerHTML = `強さ ${st.atk}　体力 ${st.hp}<br>掘る ${st.dig}倍`;
+    $("spare").replaceChildren(...gearKeys.filter((k) => p.owned[k] && p.gear[SIM.GEAR[k].slot] !== k).map((k) => cell(k, "spare", { on: () => { SIM.equip(s, ME, k); redo(); } })));
+    $("items").replaceChildren(...Object.keys(SIM.MATERIALS).filter((k) => p.bag[k]).map((k) => cell(k, "item", { n: p.bag[k], on: SIM.ITEMS[k] && (() => choose(k)) })));
+    set($("makeTitle"), near ? "作業台で作る" : "手で作る"); set($("makeNote"), near ? "" : "点線の物は、作業台の近くで作れる。");
+    $("make").replaceChildren();
+    const groups = [["道具", Object.keys(SIM.MAKE)], ...Object.keys(SIM.SLOTS).map((q) => [SIM.SLOTS[q], gearKeys.filter((k) => SIM.GEAR[k].slot === q && SIM.GEAR[k].cost && !p.owned[k])])];
+    for (const [name, list] of groups) {
+      if (!list.length) continue;
+      const box = document.createElement("div"), h = document.createElement("h3"), grid = document.createElement("div");
+      h.textContent = name; grid.className = "grid";
+      for (const k of list) { const ok = SIM.known(p, k); grid.append(cell(k, "make", { shadow: !ok, on: make(k), cls: !ok ? "shadow" : can(k) ? "can" : "dim" + (near || SIM.recipe(k).hand ? "" : " far") })); }
+      box.append(h, grid); $("make").append(box);
+    }
   }
   function advice() {
     const l = lair(), v = l.view, p = me();
     if (!v.floor) return "立てる床がない。湧き石のまわりを掘ろう。";
-    if (!v.traps) return "トゲ玉(4)を置くと、いない間も勝手に倒してくれる。";
+    if (!v.traps) return "トゲ玉(5)を置くと、いない間も勝手に倒してくれる。";
     const r = SIM.income(s, ME);
     if (r.ready && v.perMin >= 15 && r.kills < v.perMin * 0.4 && !SIM.lairAt(s, SIM.tileX(p), SIM.tileY(p))) return "湧きに対して倒せていない。敵がたまる下の床や、通り道にトゲ玉を置こう。";
     if (v.dan < 2) return "足場で段を増やすと、湧きが一気に伸びる。段の間は3マスが得。";
     if (v.traps * 2 > v.floor) return "トゲ玉が多すぎるかも。置いたマスには湧かなくなる。";
-    if (!v.moss.length) return "水ごけ(5)を置くと、しずくクラゲも湧く。";
+    if (!v.moss.length) return "水ごけ(6)を置くと、しずくクラゲも湧く。";
     return l.level < 3 ? "いい部屋! 湧き石を強くすると、もっと広く使える。" : "深い所に作りなおすと、敵が強くなって稼ぎも増える。";
   }
   const crafted = (tier) => Object.keys(me().owned).some((k) => SIM.GEAR[k].tier >= tier);
-  const need = (k, n) => `（${SIM.MATERIALS[k]} ${Math.min(n, me().bag[k])}/${n}）`;
+  const need = (k, n) => `（${SIM.MATERIALS[k].name} ${Math.min(n, me().bag[k])}/${n}）`;
   const GOALS = [
     [() => `敵を5体たおす（${Math.min(5, me().kills)}/5）`, () => me().kills >= 5],
+    [() => "TABを開いて、手で作業台を作る" + need("soil", 10) + need("neba", 5), () => me().did["make:bench"] || crafted(1)],
+    [() => "作業台(3)を地面に置く", () => me().did["place:bench"] || crafted(1)],
     [() => "洞窟でオレンジ色に光る銅を掘る" + need("copper", 6), () => me().found.copper && (me().bag.copper >= 6 || crafted(1))],
-    [() => "[C] 銅のつるはしを作る" + need("copper", 6) + need("neba", 6), () => SIM.GEAR[me().gear.pick].tier >= 1],
+    [() => "作業台の近くで、銅のつるはしを作る" + need("copper", 6) + need("neba", 6), () => SIM.GEAR[me().gear.pick].tier >= 1],
     [() => "銅の武器を作る" + need("copper", 8), () => SIM.GEAR[me().gear.weapon].tier >= 1],
     [() => "「しめった洞窟」まで降りる（深さ23m）", () => me().deepest >= LAYERS[1].top - s.home.y],
     [() => "黄色く光る ひかり石を掘る" + need("hikari", SIM.UNLOCK.hikari), () => me().unlocked],
-    [() => "好きな場所に湧き石(3)を置く" + need("neba", 30), () => !!lair()],
-    [() => "放置部屋を掘り広げて、トゲ玉(4)を2つ置く", () => lair() && lair().view.traps >= 2],
+    [() => "作業台で湧き石を作って(4)、好きな場所に置く" + need("neba", 30), () => !!lair()],
+    [() => "放置部屋を掘り広げて、トゲ玉(5)を2つ置く", () => lair() && lair().view.traps >= 2],
     [() => "部屋の外で待つか冒険して、たまった分を受け取る", () => me().collected >= 10],
     [() => "放置の稼ぎを30体/分にする", () => SIM.income(s, ME).kills >= 30],
     [() => "ひかりのつるはしを作る" + need("hikari", 8) + need("stone", 30), () => SIM.GEAR[me().gear.pick].tier >= 2],
@@ -152,21 +200,18 @@
     if (p.wave) bar(".bar.wave", p.wave / SIM.TUNE.waveFrames, "大湧き中! 素材2倍"); else bar(".bar.wave", p.gauge / SIM.TUNE.waveKills, `${p.gauge} / ${SIM.TUNE.waveKills}体`);
     bar(".bar.hp", p.hp / st.hp, `体力 ${Math.max(0, p.hp)}/${st.hp}`);
     slots.forEach((b, i) => {
-      const k = ORDER[i], def = SIM.ITEMS[k], locked = def.late && !p.unlocked, placed = k === "core" && l;
-      const n = Math.min(...Object.keys(def.cost).map((m) => Math.floor(p.bag[m] / def.cost[m])));
-      b.classList.toggle("on", k === item); b.classList.toggle("none", !n || !!placed); b.classList.toggle("locked", !!locked);
-      set(b.firstChild, `${i + 1} ${locked ? "???" : def.name}`);
-      set(b.lastElementChild, locked ? "―" : placed ? "設置中" : `あと${n}こ`);
-      b.title = locked ? "" : "必要: " + Object.keys(def.cost).map((m) => SIM.MATERIALS[m] + def.cost[m]).join("・");
+      const k = ORDER[i], def = SIM.ITEMS[k], locked = def.late && !p.unlocked, n = p.bag[def.use];
+      b.classList.toggle("on", k === item); b.classList.toggle("dim", !n); b.classList.toggle("shadow", !!locked);
+      const src = HWItems.url(k, locked); if (b.firstChild.src !== src) b.firstChild.src = src;
+      set(b.children[1], locked ? "" : String(n));
     });
-    const bag = Object.keys(SIM.MATERIALS).filter((k) => p.found[k] || k === "soil" || k === "neba").map((k) => `${SIM.MATERIALS[k]} <b>${p.bag[k]}</b>`).join("</span><span>");
-    if (panel.bag !== bag) { panel.bag = bag; $("bag").innerHTML = `<span>${bag}</span>`; }
+    showTip();
     $("lair").hidden = !l;
     if (l) {
       const v = l.view, r = SIM.income(s, ME), up = SIM.CORE_UP[l.level + 1];
       set($("coreLv"), "Lv " + l.level); set($("perMin"), String(v.perMin)); set($("floor"), `${v.floor}マス / ${v.dan}段`); set($("moss"), `${v.traps} / ${v.moss.length}`);
       set($("actual"), r.ready ? `${Math.round(r.kills)}体/分` : "計測中…"); set($("chest"), `${l.chest.kills}体ぶん`); set($("advice"), advice());
-      const cost = up ? Object.entries(up).map(([k, n]) => `<span class="${p.bag[k] >= n ? "enough" : "short"}">${SIM.MATERIALS[k]} ${Math.min(n, p.bag[k])}/${n}</span>`).join("") : "さいごまで強くした!";
+      const cost = up ? Object.entries(up).map(([k, n]) => costSpan(k, n)).join("") : "さいごまで強くした!";
       if (panel.cost !== cost) { panel.cost = cost; $("coreCost").innerHTML = cost; }
       const can = !!up && SIM.canPay(p, up);
       $("upgrade").hidden = !up; $("upgrade").disabled = !can; $("upgrade").classList.toggle("ready", can); set($("upgrade"), "[E] 部屋の範囲を広げる");
@@ -174,7 +219,7 @@
     GOALS.forEach(([, ok], i) => { if (!done.has(i) && ok()) { done.add(i); if (i === goal && playing) toast("目標達成!"); } });
     goal = GOALS.findIndex((_, i) => !done.has(i));
     set($("goalText"), goal < 0 ? "ぜんぶ達成! 最高の放置部屋を目指そう" : GOALS[goal][0]());
-    craftPanel();
+    bagPanel();
     if (frame % 30 === 1) {   // frame は panel を呼ぶ直前に1つ進んでいる
       const { cam, VW, VH } = HWRender, x0 = Math.max(0, Math.floor(cam.x / TILE)), y0 = Math.max(0, Math.floor(cam.y / TILE));
       for (let my = y0; my < Math.min(H, y0 + VH / TILE); my++) seen.fill(1, my * W + x0, my * W + Math.min(W, x0 + VW / TILE));
@@ -182,7 +227,7 @@
     }
   }
 
-  const SFX = { chip: "chip", dug: "dug", place: "place", jump: "jump", hit: "hit", kill: "kill", ouch: "ouch", ore: "up", wave: "wave", coreUp: "up", craft: "craft", collect: "up", unlock: "level", warp: "up" };
+  const SFX = { chip: "chip", dug: "dug", place: "place", jump: "jump", hit: "hit", kill: "kill", ouch: "ouch", pick: "pick", wave: "wave", coreUp: "up", craft: "craft", collect: "up", unlock: "level", warp: "up" };
   let diffFrom = null, diffTimer = 0;
   function events() {
     for (const e of s.events) {
@@ -191,9 +236,9 @@
       if (e.type === "wave") toast("大湧き! 10秒間、敵がどんどん湧く");
       if (e.type === "waveEnd") toast("大湧きおわり。おつかれ!");
       if (e.type === "coreUp") toast(`湧き石が Lv${e.level} になった! 部屋をもっと広げられる`);
-      if (e.type === "craft") toast(`${SIM.GEAR[e.key].name}を作って身につけた!`);
+      if (e.type === "craft") toast(SIM.GEAR[e.key] ? `${SIM.GEAR[e.key].name}を作って身につけた!` : `${SIM.MATERIALS[e.key].name}を作った`);
       if (e.type === "tooHard") toast(`かたくて掘れない… ${e.tile === T.YAMI ? "ひかりのつるはし" : "銅のつるはし"}が必要`);
-      if (e.type === "found" && ["copper", "hikari", "yami"].includes(e.k)) toast(`${SIM.MATERIALS[e.k]}を見つけた! 新しい装備の作り方が分かった [C]`);
+      if (e.type === "found" && ["copper", "hikari", "yami"].includes(e.k)) toast(`${SIM.MATERIALS[e.k].name}を見つけた! 新しい装備の作り方が分かった`);
       if (e.type === "unlock") toast("ひらめいた! 湧き石・トゲ玉・水ごけが作れるようになった");
       if (e.type === "wake") toast("地上で目が覚めた（なくした物はない）");
       if (e.type === "lair" && e.owner === ME) {   // 続けて掘ったぶんはまとめて見せる
@@ -219,6 +264,7 @@
         : v.perMin ? { str: `${verb}と湧き${v.perMin > 0 ? "+" : ""}${v.perMin}`, color: v.perMin > 0 ? "#8fff9a" : "#ff9a8a" }
           : { str: `${verb}としずく${v.water > 0 ? "+" : ""}${v.water}%`, color: "#8fe3f0" };
     }
+    if (t === T.BENCH) return { x, y, ok, hint: { str: "右クリックで開く", color: "#ffd257" } };
     return { x, y, ok, hint: cursor.hint };
   }
 

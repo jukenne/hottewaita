@@ -12,6 +12,7 @@
     chip: () => tone(180, 90, 0.05, "square", 0.03),
     dug: () => tone(140, 50, 0.12, "triangle", 0.16),
     place: () => tone(260, 390, 0.08, "square", 0.04),
+    pick: () => tone(700, 1050, 0.06, "triangle", 0.06),
     jump: () => tone(240, 420, 0.1, "square", 0.025),
     hit: () => tone(420, 180, 0.07, "square", 0.045),
     kill: () => { tone(520, 1040, 0.09, "triangle", 0.1); },

@@ -10,20 +10,25 @@
 <div id="app">
   <main>
     <canvas id="game" aria-label="ゲーム画面"></canvas>
-    <div id="craft" hidden><header><h2>装備を作る</h2><button id="craftClose">[C] とじる</button></header><div id="gear"></div></div>
+    <div id="window" hidden>
+      <header><h2>持ち物</h2><button id="bagClose">[TAB] とじる</button></header>
+      <div class="wear"><canvas id="face" width="64" height="64" aria-hidden="true"></canvas><div id="worn" class="grid"></div><p id="stats"></p></div>
+      <h3>持っている装備 <small>クリックで着替え</small></h3><div id="spare" class="grid"></div>
+      <h3>素材・道具</h3><div id="items" class="grid"></div>
+      <h2 id="makeTitle"></h2><p id="makeNote"></p><div id="make"></div>
+    </div>
     <div id="toast" role="status"></div>
     <div id="title">
       <h1><span class="dig">掘</span>って<span class="spring">湧</span>いた</h1>
       <p>掘って、狩って、いい装備を作って、もっと深くへ。<br>いつかは、放っておいても稼げる自分だけの部屋を。</p>
       <button id="start">はじめる</button>
-      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　R長押し 地上へ帰る　C 装備を作る</p>
+      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　R長押し 地上へ帰る　TAB 持ち物・作る</p>
     </div>
   </main>
   <footer>
     <div class="bars"><div class="bar hp"><i></i><span></span></div></div>
-    <button id="craftOpen">[C] 装備を作る</button>
+    <button id="bagOpen">[TAB] 持ち物</button>
     <div id="hotbar"></div>
-    <div id="bag"></div>
   </footer>
   <aside>
     <section id="here">
@@ -49,9 +54,11 @@
     <div id="menu"><button id="sound"></button><button id="reset">さいしょから</button></div>
   </aside>
 </div>
+<div id="tip" hidden></div>
 <script src="shared/world.js"></script>
 <script src="shared/sim.js"></script>
 <script src="js/sprites.js"></script>
+<script src="js/items.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/render.js"></script>
 <script src="js/main.js"></script>
