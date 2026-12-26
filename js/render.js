@@ -12,6 +12,8 @@
   const SOIL = [["#8a5b3c", "#9c6a45", "#744a33", "#c78d56"], ["#4f6b63", "#5d7d72", "#3f5650", "#86b39c"], ["#5c4270", "#6d5085", "#48325a", "#a27cc4"]];
   const ROCK = [["#6d7186", "#83889e", "#565a6e", "#9aa0b5"], ["#5b6b80", "#6f8198", "#48566a", "#93a7bd"], ["#4a4560", "#5b5575", "#39354c", "#7d76a0"]];
   const BED = ["#2c2436", "#372d44", "#211a2a", "#372d44"];
+  const GEM = { [T.COPPER]: ["#b5562b", "#f0935a", "#ffd2ae"], [T.ORE]: ["#f2b938", "#ffe98a", "#fffbe0"], [T.YAMI]: ["#6a2fd6", "#b48aff", "#efe2ff"] };
+  const TIER = ["#ffe9a8", "#ffb27d", "#fff6b0", "#c79bff"];   // 武器の段階ごとの、振ったときの色
   const BACK = [["#33253a", "#3b2c43"], ["#1f2f36", "#263a41"], ["#231733", "#2b1d3f"]];
 
   function tileAt(s, x, y, time) {
@@ -25,11 +27,12 @@
       }
       // 空間に面したふちを明るく／暗くして、部屋の形を読みやすく
       if (!isSolid(get(s.tiles, x, y - 1))) { g.fillStyle = t === T.SOIL && y === s.ground[x] ? "#7cc05a" : c[3]; g.fillRect(px, py, TILE, y === s.ground[x] ? 4 : 3); }
-      if (t === T.ORE) {   // ひかり石：またたいて、遠くからでも見つかる
+      const gem = GEM[t];
+      if (gem) {   // 鉱石：またたいて、遠くからでも見つかる
         const b = 0.5 + 0.5 * Math.sin(time / 18 + x * 2 + y);
-        g.globalAlpha = 0.15 + b * 0.2; g.fillStyle = "#ffe98a"; g.fillRect(px - 2, py - 2, 20, 20); g.globalAlpha = 1;
-        g.fillStyle = "#f2b938"; g.fillRect(px + 3, py + 4, 4, 7); g.fillRect(px + 9, py + 6, 4, 6);
-        g.fillStyle = b > 0.5 ? "#fffbe0" : "#ffe98a"; g.fillRect(px + 4, py + 4, 2, 4); g.fillRect(px + 10, py + 6, 2, 3);
+        g.globalAlpha = 0.15 + b * 0.2; g.fillStyle = gem[1]; g.fillRect(px - 2, py - 2, 20, 20); g.globalAlpha = 1;
+        g.fillStyle = gem[0]; g.fillRect(px + 3, py + 4, 4, 7); g.fillRect(px + 9, py + 6, 4, 6);
+        g.fillStyle = b > 0.5 ? gem[2] : gem[1]; g.fillRect(px + 4, py + 4, 2, 4); g.fillRect(px + 10, py + 6, 2, 3);
       }
       g.fillStyle = c[2];
       if (!isSolid(get(s.tiles, x, y + 1))) g.fillRect(px, py + 13, TILE, 3);
@@ -80,8 +83,8 @@
   }
   const text = (x, y, str, color, size) => { texts.push({ x, y, str, color, size: size || 8, life: 48 }); if (texts.length > 60) texts.shift(); };
 
-  const TILE_COLOR = { [T.SOIL]: "#9c6a45", [T.ROCK]: "#83889e", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#b58cff", [T.ORE]: "#ffe98a", [T.TRAP]: "#c9c1db" };
-  const MOB_COLOR = { slime: "#8fd45a", jelly: "#8fe3f0", roller: "#9aa3b5" }, DROP = { neba: "#c9ff8a", shizuku: "#d8fbff", stone: "#c3c9d8" };
+  const TILE_COLOR = { [T.SOIL]: "#9c6a45", [T.ROCK]: "#83889e", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#b58cff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db" };
+  const MOB_COLOR = { slime: "#8fd45a", jelly: "#8fe3f0", roller: "#9aa3b5" }, DROP = { neba: "#c9ff8a", shizuku: "#d8fbff", stone: "#c3c9d8", copper: "#f0935a", hikari: "#ffe98a", yami: "#b48aff" };
   function onEvent(e, me) {
     if (e.type === "hit") { text(e.x, e.y - 2, String(e.dmg), "#fff6e0"); burst(e.x, e.y + 4, "#fff6e0", 3, 1.2); }
     else if (e.type === "kill") {
@@ -90,7 +93,7 @@
       for (let i = 0; i < e.n; i++) parts.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 3, vy: -2.5, life: 60, home: me, color: DROP[e.drop], big: true });
     } else if (e.type === "chip") burst(e.x * TILE + 8, e.y * TILE + 8, TILE_COLOR[e.tile], 2, 1);
     else if (e.type === "dug") burst(e.x * TILE + 8, e.y * TILE + 8, TILE_COLOR[e.tile], 9, 1.6);
-    else if (e.type === "swing") swings.push({ ...e, life: 9 });
+    else if (e.type === "swing") swings.push({ ...e, life: 9, color: TIER[HWSim.GEAR[me.gear.weapon].tier], tall: HWSim.stats(me).tall });
     else if (e.type === "spawn") burst(e.x, e.y, "#b58cff", 5, 0.8);
     else if (e.type === "spike") { text(e.x, e.y - 2, String(e.dmg), "#d9c5ff"); burst(e.x, e.y + 4, "#c9c1db", 2, 1); }
     else if (e.type === "trapKill") burst(e.x, e.y, MOB_COLOR[e.kind], 8, 1.5);
@@ -98,10 +101,12 @@
       text(e.x * TILE + 8, e.y * TILE - 6, `${e.kills}体ぶん受け取った!`, "#ffd257", 12);
       for (const k in DROP) for (let i = 0; i < Math.min(12, e[k]); i++) parts.push({ x: e.x * TILE + 8, y: e.y * TILE + 4, vx: (Math.random() - 0.5) * 5, vy: -2 - Math.random() * 2, life: 60 + i, home: me, color: DROP[k], big: true });
     } else if (e.type === "warp") { burst(e.x + 6, e.y + 7, "#c3a4ff", 20, 2); cam.ready = false; }
-    else if (e.type === "unlock") { shake = 10; burst(me.x + 6, me.y, "#ffe98a", 40, 3); }
-    else if (e.type === "ouch") { shake = 5; burst(e.x + 6, e.y + 6, "#e2574c", 6, 1.4); }
-    else if (e.type === "level") { burst(e.x + 6, e.y, "#ffd257", 24, 2.6); text(e.x + 6, e.y - 8, "レベルアップ!", "#ffd257", 12); }
-    else if (e.type === "wave") shake = 14;
+    else if (e.type === "unlock") { shake = 4; burst(me.x + 6, me.y, "#ffe98a", 40, 3); }
+    else if (e.type === "ouch") { shake = 2; burst(e.x + 6, e.y + 6, "#e2574c", 6, 1.4); }
+    else if (e.type === "ore") { text(e.x * TILE + 8, e.y * TILE - 2, `${HWSim.MATERIALS[e.k]} +${e.n}`, DROP[e.k], 12); for (let i = 0; i < e.n; i++) parts.push({ x: e.x * TILE + 8, y: e.y * TILE + 8, vx: (Math.random() - 0.5) * 3, vy: -2, life: 60, home: me, color: DROP[e.k], big: true }); }
+    else if (e.type === "craft") burst(e.x + 6, e.y + 4, TIER[HWSim.GEAR[e.key].tier], 30, 2.6);
+    else if (e.type === "jump" && e.air) burst(e.x + 6, e.y + 14, "#d8fbff", 8, 1.2);
+    else if (e.type === "wave") shake = 5;
     else if (e.type === "lair") { const d = e.to - e.from, old = texts.findIndex((q) => q.lair); if (old >= 0) texts.splice(old, 1); text(e.x * TILE + 8, e.y * TILE - 2, `湧き ${d > 0 ? "+" : ""}${d}`, d > 0 ? "#8fff9a" : "#ff9a8a", 12); texts[texts.length - 1].lair = true; }
   }
 
@@ -110,11 +115,13 @@
     g.lineWidth = 3; g.strokeStyle = "#1a1220"; g.lineJoin = "round"; g.strokeText(str, x, y); g.fillStyle = color; g.fillText(str, x, y);
   }
 
-  // カメラ：人を真ん中に。進む向きを少し広く見せ、世界の端で止まる
+  // カメラ：横は人を真ん中に完全に固定（遅れて追う・向きでずらす、は細かく動くと画面が揺れて酔うのでやらない）。
+  // 縦だけは、小さなジャンプで画面が跳ねないように少しなめらかに追う
+  const snap = (v) => Math.round(v * SCALE) / SCALE;   // 画面の1ドットにそろえる。人とカメラを同じ丸め方にして、ぶれを防ぐ
   function follow(me) {
-    const tx = Math.max(0, Math.min(W * TILE - VW, me.x + 6 + me.dir * 24 - VW / 2)), ty = Math.max(0, Math.min(H * TILE - VH, me.y + 7 - VH / 2));
+    const tx = Math.max(0, Math.min(W * TILE - VW, snap(me.x) + 6 - VW / 2)), ty = Math.max(0, Math.min(H * TILE - VH, me.y + 7 - VH / 2));
     if (!cam.ready) { cam.x = tx; cam.y = ty; cam.ready = true; }
-    cam.x += (tx - cam.x) * 0.1; cam.y += (ty - cam.y) * 0.14;
+    cam.x = tx; cam.y += (ty - cam.y) * 0.14;
   }
 
   function draw(s, me, cursor) {
@@ -125,7 +132,7 @@
     sky.addColorStop(0, "#4b6cb7"); sky.addColorStop(0.7, "#f0b48a"); sky.addColorStop(1, "#33253a");
     g.fillStyle = sky; g.fillRect(0, 0, VW, VH);
     if (shake > 0) { const q = () => Math.round((Math.random() - 0.5) * shake) / 2; g.translate(q(), q()); shake--; }   // 0.5刻みにしないとマスの間に線が出る
-    g.translate(-Math.round(cam.x * 2) / 2, -Math.round(cam.y * 2) / 2);
+    g.translate(-snap(cam.x), -snap(cam.y));
     const x0 = Math.max(0, Math.floor(cam.x / TILE)), y0 = Math.max(0, Math.floor(cam.y / TILE)), x1 = Math.min(W - 1, x0 + 41), y1 = Math.min(H - 1, y0 + 23);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) tileAt(s, x, y, time);
 
@@ -157,12 +164,12 @@
       if (p.down) { outlined("ばたんきゅー…", p.x + 6, p.y - 4, "#fff6e0", 10); g.save(); g.translate(p.x + 6, p.y + 8); g.rotate(Math.PI / 2); g.drawImage(HWSprites.get("idle"), -8, -8); g.restore(); continue; }
       if (p.inv && Math.floor(p.inv / 4) % 2) continue;
       const moving = Math.abs(p.vx) > 0.3 && Math.floor(time / 7) % 2;
-      g.drawImage(HWSprites.get(moving || !p.ground ? "walk" : "idle", { flip: p.dir < 0 }), Math.round(p.x) - 2, Math.round(p.y) - 2);
+      g.drawImage(HWSprites.get(moving || !p.ground ? "walk" : "idle", { flip: p.dir < 0, suit: HWSim.GEAR[p.gear.armor].tier }), snap(p.x) - 2, snap(p.y) - 2);
     }
 
     for (const e of swings) {   // 振った範囲をそのまま弧で見せる
-      g.globalAlpha = e.life / 9; g.strokeStyle = "#ffe9a8"; g.lineWidth = 3;
-      for (const d of [1, -1]) { g.beginPath(); const a = d > 0 ? 0 : Math.PI, sweep = (1 - e.life / 9) * 0.9 + 0.3; g.ellipse(e.x, e.y, e.range, 16, 0, a - sweep, a + sweep); g.globalAlpha = e.life / 9 * (d === e.dir ? 1 : 0.35); g.stroke(); }
+      g.globalAlpha = e.life / 9; g.strokeStyle = e.color; g.lineWidth = 3;
+      for (const d of [1, -1]) { g.beginPath(); const a = d > 0 ? 0 : Math.PI, sweep = (1 - e.life / 9) * 0.9 + 0.3; g.ellipse(e.x, e.y, e.range, e.tall * 0.8, 0, a - sweep, a + sweep); g.globalAlpha = e.life / 9 * (d === e.dir ? 1 : 0.35); g.stroke(); }
       e.life--;
     }
     g.globalAlpha = 1;
@@ -194,7 +201,7 @@
   }
 
   // 地図：画面に入ったことのある所だけ描かれる
-  const MINI = { [T.SOIL]: "#6b4a36", [T.ROCK]: "#5d6173", [T.BED]: "#211a2a", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#d9c5ff", [T.ORE]: "#ffe98a", [T.TRAP]: "#c9c1db" };
+  const MINI = { [T.SOIL]: "#6b4a36", [T.ROCK]: "#5d6173", [T.BED]: "#211a2a", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#d9c5ff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db" };
   function minimap(cv, s, me, seen) {
     const c = cv.getContext("2d");
     if (cv.width !== W) { cv.width = W; cv.height = H; }

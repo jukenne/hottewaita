@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const SIM = HWSim, { T, TILE, W, H, LAYERS, layerAt, get } = HWWorld, $ = (id) => document.getElementById(id);
-  const ME = "me", SAVE = "hw.save.v2", ORDER = ["plat", "soil", "core", "trap", "moss"];
+  const ME = "me", SAVE = "hw.save.v3", ORDER = ["plat", "soil", "core", "trap", "moss"];
   let s, playing = false, item = "plat", mouse = null, held = { l: false, r: false }, resetArm = 0;
   const keys = new Set();
   let jumpPressed = false;
@@ -37,8 +37,8 @@
     if (e.repeat) return;
     const n = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].indexOf(e.code);
     if (n >= 0) choose(ORDER[n]);
-    const c = ["KeyZ", "KeyX", "KeyC"].indexOf(e.code);
-    if (c >= 0) pick(c);
+    if (e.code === "KeyC") toggleCraft();
+    if (e.code === "Escape") toggleCraft(false);
     if (e.code === "KeyE") upgrade();
     if (e.code === "KeyM") sound();
   });
@@ -58,7 +58,7 @@
   cv.addEventListener("wheel", (e) => { const list = ORDER.filter((k) => !SIM.ITEMS[k].late || me().unlocked); item = list[(list.indexOf(item) + (e.deltaY > 0 ? 1 : list.length - 1)) % list.length]; e.preventDefault(); }, { passive: false });
 
   // step の外で起きたことは、その場で演出に回す（次の step で消えるため）
-  const pick = (i) => { if (SIM.choosePerk(s, ME, i)) events(); };
+  const toggleCraft = (on) => { $("craft").hidden = on === undefined ? !$("craft").hidden : !on; craftKey = ""; craftPanel(); };
   const upgrade = () => { if (SIM.upgradeCore(s, ME)) events(); };
   const sound = () => { HWSound.toggle(); $("sound").textContent = "音 " + (HWSound.on ? "あり" : "なし"); };
   $("sound").textContent = "音 " + (HWSound.on ? "あり" : "なし");
@@ -66,10 +66,12 @@
   const click = (id, fn) => $(id).addEventListener("click", () => { fn(); $(id).blur(); });
   click("start", () => { HWSound.unlock(); $("title").hidden = true; playing = true; });
   click("upgrade", upgrade);
+  click("craftOpen", () => playing && toggleCraft());
+  click("craftClose", () => toggleCraft(false));
   click("sound", sound);
   click("reset", () => {   // 2回押しで実行（まちがい防止）
     if (Date.now() - resetArm > 3000) { resetArm = Date.now(); $("reset").textContent = "本当に消す?"; setTimeout(() => { $("reset").textContent = "さいしょから"; }, 3000); return; }
-    resetArm = 0; $("reset").textContent = "さいしょから"; fresh(); item = "plat"; save(); offerKey = "";
+    resetArm = 0; $("reset").textContent = "さいしょから"; fresh(); item = "plat"; save(); toggleCraft(false);
   });
 
   // ---- パネル ----
@@ -80,15 +82,38 @@
     const b = document.createElement("button"); b.className = "slot"; b.innerHTML = `${i + 1} ${SIM.ITEMS[k].name}<small></small>`;
     b.onclick = () => { choose(k); b.blur(); }; $("hotbar").append(b); return b;
   });
-  let offerKey = "";
-  function offers() {
-    const list = me().offers, key = list.length + ":" + (list[0] || "");
-    if (key === offerKey) return;
-    offerKey = key; $("offers").hidden = !list.length; $("offers").replaceChildren();
-    (list[0] || []).forEach((k, i) => {
-      const b = document.createElement("button"), t = document.createElement("b");
-      t.textContent = `[${"ZXC"[i]}] ${SIM.PERKS[k].name}`; b.append(t, SIM.PERKS[k].desc); b.onclick = () => pick(i); $("offers").append(b);
-    });
+  // ---- 装備づくりの画面 ----
+  const spec = (d) => ({
+    weapon: () => `強さ${d.atk}・速さ${(60 / d.interval).toFixed(1)}回/秒・範囲${d.range}・${d.targets}体まで`,
+    pick: () => `掘る速さ ${d.dig}倍`, armor: () => `体力 ${d.hp}`, boots: () => `走る速さ ${d.run}倍`,
+  })[d.slot]();
+  let craftKey = "";
+  function craftPanel() {
+    const p = me(), keys = Object.keys(SIM.GEAR), any = keys.some((k) => SIM.canCraft(p, k));
+    $("craftOpen").classList.toggle("ready", any);
+    if ($("craft").hidden) return;
+    const key = JSON.stringify([p.gear, p.owned, p.found, p.bag]);
+    if (key === craftKey) return;   // 変わったときだけ作りなおす（ボタンを押しそこねないように）
+    craftKey = key;
+    const box = $("gear"), top = $("craft").scrollTop;
+    box.replaceChildren();
+    for (const slot in SIM.SLOTS) {
+      const h = document.createElement("h3"); h.textContent = SIM.SLOTS[slot]; box.append(h);
+      let hidden = 0;
+      for (const k of keys.filter((q) => SIM.GEAR[q].slot === slot && (SIM.GEAR[q].tier || p.gear[slot] === q))) {
+        const d = SIM.GEAR[k], row = document.createElement("div"), text = document.createElement("div"), worn = p.gear[slot] === k, can = SIM.canCraft(p, k);
+        row.className = "item" + (worn ? " worn" : can ? " can" : "");
+        if (!SIM.known(p, k)) { hidden++; continue; }
+        const cost = p.owned[k] ? "" : `<div class="cost">${Object.entries(d.cost).map(([m, n]) => `<span class="${p.bag[m] >= n ? "enough" : "short"}">${SIM.MATERIALS[m]} ${Math.min(n, p.bag[m])}/${n}</span>`).join("")}</div>`;
+        text.innerHTML = `<span class="t${d.tier}">${d.name}</span> <small>${d.desc || ""}</small><br><small>${spec(d)}</small>${cost}`;
+        const b = document.createElement("button");
+        b.textContent = worn ? "装備中" : p.owned[k] ? "装備する" : "作る"; b.disabled = worn || (!p.owned[k] && !can);
+        b.onclick = () => { if (p.owned[k] ? SIM.equip(s, ME, k) : SIM.craft(s, ME, k)) { events(); craftKey = ""; craftPanel(); } };
+        row.append(text, b); box.append(row);
+      }
+      if (hidden) { const e = document.createElement("div"); e.className = "item unknown"; e.textContent = `??? あと${hidden}種類（新しい素材を見つけると分かる）`; box.append(e); }
+    }
+    $("craft").scrollTop = top;
   }
   function advice() {
     const l = lair(), v = l.view, p = me();
@@ -101,17 +126,22 @@
     if (!v.moss.length) return "水ごけ(5)を置くと、しずくクラゲも湧く。";
     return l.level < 3 ? "いい部屋! 湧き石を強くすると、もっと広く使える。" : "深い所に作りなおすと、敵が強くなって稼ぎも増える。";
   }
+  const crafted = (tier) => Object.keys(me().owned).some((k) => SIM.GEAR[k].tier >= tier);
   const need = (k, n) => `（${SIM.MATERIALS[k]} ${Math.min(n, me().bag[k])}/${n}）`;
   const GOALS = [
-    [() => `敵を10体たおす（${Math.min(10, me().kills)}/10）`, () => me().kills >= 10],
-    [() => "洞窟や自分で掘った穴から、深さ15mへ行く", () => me().deepest >= 15],
+    [() => `敵を5体たおす（${Math.min(5, me().kills)}/5）`, () => me().kills >= 5],
+    [() => "洞窟でオレンジ色に光る銅を掘る" + need("copper", 6), () => me().found.copper && (me().bag.copper >= 6 || crafted(1))],
+    [() => "[C] 銅のつるはしを作る" + need("copper", 6) + need("neba", 6), () => SIM.GEAR[me().gear.pick].tier >= 1],
+    [() => "銅の武器を作る" + need("copper", 8), () => SIM.GEAR[me().gear.weapon].tier >= 1],
     [() => "「しめった洞窟」まで降りる（深さ23m）", () => me().deepest >= LAYERS[1].top - s.home.y],
-    [() => "光る石を掘って集める" + need("hikari", SIM.UNLOCK.hikari), () => me().unlocked],
+    [() => "黄色く光る ひかり石を掘る" + need("hikari", SIM.UNLOCK.hikari), () => me().unlocked],
     [() => "好きな場所に湧き石(3)を置く" + need("neba", 30), () => !!lair()],
     [() => "放置部屋を掘り広げて、トゲ玉(4)を2つ置く", () => lair() && lair().view.traps >= 2],
     [() => "部屋の外で待つか冒険して、たまった分を受け取る", () => me().collected >= 10],
     [() => "放置の稼ぎを30体/分にする", () => SIM.income(s, ME).kills >= 30],
+    [() => "ひかりのつるはしを作る" + need("hikari", 8) + need("stone", 30), () => SIM.GEAR[me().gear.pick].tier >= 2],
     [() => "「ふかい闇」まで降りる（深さ51m）", () => me().deepest >= LAYERS[2].top - s.home.y],
+    [() => "やみの武器を作る" + need("yami", 14), () => SIM.GEAR[me().gear.weapon].tier >= 3],
     [() => "湧き石をレベル3にする", () => lair() && lair().level >= 3],
   ];
 
@@ -120,8 +150,7 @@
     if (lay !== layer) { if (playing && layer >= 0) toast(`${LAYERS[lay].name}${lay > layer ? "　敵が強くなる…!" : ""}`); layer = lay; }
     set($("layer"), LAYERS[lay].name); set($("depth"), SIM.depth(s, p) + "m");
     if (p.wave) bar(".bar.wave", p.wave / SIM.TUNE.waveFrames, "大湧き中! 素材2倍"); else bar(".bar.wave", p.gauge / SIM.TUNE.waveKills, `${p.gauge} / ${SIM.TUNE.waveKills}体`);
-    set($("level"), "Lv " + p.level);
-    bar(".bar.hp", p.hp / st.hp, `体力 ${Math.max(0, p.hp)}/${st.hp}`); bar(".bar.xp", p.xp / SIM.xpNeed(p.level), `${p.xp}/${SIM.xpNeed(p.level)}`);
+    bar(".bar.hp", p.hp / st.hp, `体力 ${Math.max(0, p.hp)}/${st.hp}`);
     slots.forEach((b, i) => {
       const k = ORDER[i], def = SIM.ITEMS[k], locked = def.late && !p.unlocked, placed = k === "core" && l;
       const n = Math.min(...Object.keys(def.cost).map((m) => Math.floor(p.bag[m] / def.cost[m])));
@@ -130,7 +159,7 @@
       set(b.lastElementChild, locked ? "―" : placed ? "設置中" : `あと${n}こ`);
       b.title = locked ? "" : "必要: " + Object.keys(def.cost).map((m) => SIM.MATERIALS[m] + def.cost[m]).join("・");
     });
-    const bag = Object.keys(SIM.MATERIALS).filter((k) => k !== "hikari" || p.bag.hikari || p.unlocked).map((k) => `${SIM.MATERIALS[k]} <b>${p.bag[k]}</b>`).join("</span><span>");
+    const bag = Object.keys(SIM.MATERIALS).filter((k) => p.found[k] || k === "soil" || k === "neba").map((k) => `${SIM.MATERIALS[k]} <b>${p.bag[k]}</b>`).join("</span><span>");
     if (panel.bag !== bag) { panel.bag = bag; $("bag").innerHTML = `<span>${bag}</span>`; }
     $("lair").hidden = !l;
     if (l) {
@@ -145,7 +174,7 @@
     GOALS.forEach(([, ok], i) => { if (!done.has(i) && ok()) { done.add(i); if (i === goal && playing) toast("目標達成!"); } });
     goal = GOALS.findIndex((_, i) => !done.has(i));
     set($("goalText"), goal < 0 ? "ぜんぶ達成! 最高の放置部屋を目指そう" : GOALS[goal][0]());
-    offers();
+    craftPanel();
     if (frame % 30 === 1) {   // frame は panel を呼ぶ直前に1つ進んでいる
       const { cam, VW, VH } = HWRender, x0 = Math.max(0, Math.floor(cam.x / TILE)), y0 = Math.max(0, Math.floor(cam.y / TILE));
       for (let my = y0; my < Math.min(H, y0 + VH / TILE); my++) seen.fill(1, my * W + x0, my * W + Math.min(W, x0 + VW / TILE));
@@ -153,7 +182,7 @@
     }
   }
 
-  const SFX = { chip: "chip", dug: "dug", place: "place", jump: "jump", hit: "hit", kill: "kill", ouch: "ouch", level: "level", wave: "wave", coreUp: "up", perk: "up", collect: "up", unlock: "level", warp: "up" };
+  const SFX = { chip: "chip", dug: "dug", place: "place", jump: "jump", hit: "hit", kill: "kill", ouch: "ouch", ore: "up", wave: "wave", coreUp: "up", craft: "craft", collect: "up", unlock: "level", warp: "up" };
   let diffFrom = null, diffTimer = 0;
   function events() {
     for (const e of s.events) {
@@ -162,6 +191,9 @@
       if (e.type === "wave") toast("大湧き! 10秒間、敵がどんどん湧く");
       if (e.type === "waveEnd") toast("大湧きおわり。おつかれ!");
       if (e.type === "coreUp") toast(`湧き石が Lv${e.level} になった! 部屋をもっと広げられる`);
+      if (e.type === "craft") toast(`${SIM.GEAR[e.key].name}を作って身につけた!`);
+      if (e.type === "tooHard") toast(`かたくて掘れない… ${e.tile === T.YAMI ? "ひかりのつるはし" : "銅のつるはし"}が必要`);
+      if (e.type === "found" && ["copper", "hikari", "yami"].includes(e.k)) toast(`${SIM.MATERIALS[e.k]}を見つけた! 新しい装備の作り方が分かった [C]`);
       if (e.type === "unlock") toast("ひらめいた! 湧き石・トゲ玉・水ごけが作れるようになった");
       if (e.type === "wake") toast("地上で目が覚めた（なくした物はない）");
       if (e.type === "lair" && e.owner === ME) {   // 続けて掘ったぶんはまとめて見せる
@@ -191,11 +223,11 @@
   }
 
   function tick() {
-    HWRender.follow(me()); aim();
     const input = { jumpPressed, dig: held.l && mouse && get(s.tiles, mouse.x, mouse.y) !== T.AIR ? mouse : null };
     for (const c of keys) input[KEY[c]] = true;
     jumpPressed = false;
     SIM.step(s, { [ME]: input });
+    HWRender.follow(me()); aim();   // 必ず人が動いたあとに。先に動かすと1コマ遅れて画面が揺れる
     // 置く処理はstepのあと。ここで起きたことも同じフレームの events に入る
     if (held.r && mouse) SIM.place(s, ME, mouse.x, mouse.y, item);
     events();

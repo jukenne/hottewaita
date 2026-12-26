@@ -34,15 +34,17 @@
     ],
   };
   const TINT = { 1: null, 2: { g: "#ffb45a", G: "#cf6d2e", c: "#ff9fc4", C: "#d6528c", s: "#9aa3b5", S: "#6b7388" }, 3: { g: "#b58cff", G: "#7a55d6", c: "#ffe27a", C: "#e09b2d", s: "#8a6f9e", S: "#5c4672" } };
+  // よろいの段階で、ヘルメット(y,o)と胴(r)の色が変わる
+  const SUIT = [null, { y: "#e8915a", o: "#a8552f", r: "#c96f3e" }, { y: "#fff0a0", o: "#e0b23a", r: "#f2d25c" }, { y: "#9a6bff", o: "#5a34b8", r: "#6b3fd0" }];
   const cache = {};
   function get(name, opt) {
-    const o = opt || {}, key = [name, o.flip ? 1 : 0, o.lv || 1, o.white ? 1 : 0].join();
+    const o = opt || {}, key = [name, o.flip ? 1 : 0, o.lv || 1, o.white ? 1 : 0, o.suit || 0].join();
     if (cache[key]) return cache[key];
     const c = document.createElement("canvas"), g = c.getContext("2d");
     c.width = c.height = 16;
     ART[name].forEach((row, y) => [...row].forEach((ch, x) => {
       if (ch === ".") return;
-      const t = TINT[o.lv || 1];
+      const t = o.suit ? SUIT[o.suit] : TINT[o.lv || 1];
       g.fillStyle = o.white ? "#ffffff" : (t && t[ch]) || COLORS[ch];
       g.fillRect(o.flip ? 15 - x : x, y, 1, 1);
     }));

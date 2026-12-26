@@ -8,19 +8,22 @@
   const TUNE = {
     gravity: 0.35, jump: 6.4, maxFall: 7, run: 2.1,
     reach: 6 * TILE,
-    digFrames: { [T.SOIL]: 13, [T.ROCK]: 32, [T.ORE]: 60, [T.PLAT]: 8, [T.MOSS]: 8, [T.CORE]: 20, [T.TRAP]: 8 },
-    playerHp: 8, invincible: 90, regen: 120, down: 90, warp: 60,
+    digFrames: { [T.SOIL]: 13, [T.ROCK]: 32, [T.COPPER]: 36, [T.ORE]: 90, [T.YAMI]: 150, [T.PLAT]: 8, [T.MOSS]: 8, [T.CORE]: 20, [T.TRAP]: 8 },
+    oreYield: 2,            // 鉱石1マスで採れる数
+    pickNeed: { [T.ORE]: 1, [T.YAMI]: 2 },   // 掘るのに必要なつるはしの段階
+    touch: [0, 1, 2, 4],    // 層ごとの敵にふれたときの痛さ
+    invincible: 90, regen: 120, down: 90, warp: 60,
     // 自然湧き：人から near〜far 歩の床に湧く。人から lost マス離れたら消える
     field: { perMin: 26, max: 9, near: 9, far: 28, lost: 34, patience: 900, quietInLair: 0.25 },
     waveKills: 25, waveFrames: 600, waveRate: 5, waveMax: 1.8,
     spawnGrow: 30,          // 湧いてから動き出すまで（この間は無害）
-    trap: { dmg: 7, every: 30, xp: 0.5 },   // トゲ玉で倒した分の経験値は半分（自分で狩るほうが得な場面を残す）
+    trap: { dmg: 7, every: 30 },
     offlineMax: 480,        // 閉じている間の稼ぎは最大8時間ぶん
   };
   const MOBS = {
-    slime: { name: "ねばスライム", hp: 14, xp: 4, w: 12, h: 10, drop: "neba" },
-    jelly: { name: "しずくクラゲ", hp: 20, xp: 8, w: 12, h: 12, drop: "shizuku" },
-    roller: { name: "いわころ", hp: 34, xp: 11, w: 13, h: 13, drop: "stone" },
+    slime: { name: "ねばスライム", hp: 14, w: 12, h: 10, drop: "neba" },
+    jelly: { name: "しずくクラゲ", hp: 20, w: 12, h: 12, drop: "shizuku" },
+    roller: { name: "いわころ", hp: 34, w: 13, h: 13, drop: "stone" },
   };
   // 置けるもの。壊すと同じ素材がまるごと戻る（気軽に作り直せるように）。late は湧き石の解放後に使える
   const ITEMS = {
@@ -30,38 +33,53 @@
     trap: { name: "トゲ玉", tile: T.TRAP, cost: { stone: 2, neba: 1 }, late: true },
     moss: { name: "水ごけ", tile: T.MOSS, cost: { neba: 6 }, late: true },
   };
-  const MATERIALS = { soil: "土", stone: "石", neba: "ねば", shizuku: "しずく", hikari: "ひかり石" };
+  const MATERIALS = { soil: "土", stone: "石", neba: "ねば", shizuku: "しずく", copper: "銅", hikari: "ひかり石", yami: "やみ水晶" };
   const UNLOCK = { hikari: 5 };   // これだけ集めると湧き石の作り方をひらめく
   const CORE_UP = { 2: { hikari: 10, neba: 60, shizuku: 20 }, 3: { hikari: 25, neba: 200, shizuku: 80 } };
-  const PERKS = {
-    range: { name: "ひろいスコップ", desc: "攻撃の範囲 +20%" },
-    power: { name: "ばか力", desc: "攻撃力 +25%" },
-    speed: { name: "せっかち", desc: "攻撃の速さ +15%" },
-    multi: { name: "まとめ打ち", desc: "いちどに当たる数 +1" },
-    legs: { name: "かるい足", desc: "走る速さ +10%・体力 +1" },
-    dig: { name: "ほり名人", desc: "掘る速さ +30%" },
-  };
+  const ORES = { [T.COPPER]: "copper", [T.ORE]: "hikari", [T.YAMI]: "yami" };
 
-  const xpNeed = (level) => Math.round(18 * Math.pow(1.32, level - 1));
+  // 装備。main はその装備の主役の素材で、いちど拾うまでは作り方が「???」になる
+  const SLOTS = { weapon: "武器", pick: "つるはし", armor: "よろい", boots: "くつ" };
+  const GEAR = {
+    w0: { slot: "weapon", tier: 0, name: "木のスコップ", atk: 9, range: 30, interval: 32, targets: 2 },
+    w1a: { slot: "weapon", tier: 1, main: "copper", name: "銅のつるぎ", desc: "強くて素直", atk: 17, range: 34, interval: 28, targets: 2, cost: { copper: 8, neba: 8 } },
+    w1b: { slot: "weapon", tier: 1, main: "copper", name: "銅のやり", desc: "遠くまで届き、まとめて突く", atk: 14, range: 54, interval: 34, targets: 4, cost: { copper: 8, stone: 10 } },
+    w2a: { slot: "weapon", tier: 2, main: "hikari", name: "ひかりの剣", desc: "すばやく斬る", atk: 27, range: 40, interval: 20, targets: 3, cost: { hikari: 10, shizuku: 10, neba: 30 } },
+    w2b: { slot: "weapon", tier: 2, main: "hikari", name: "ひかりのハンマー", desc: "おそいけど、群れをまとめてたたく", atk: 48, range: 48, interval: 42, targets: 7, cost: { hikari: 10, stone: 50, neba: 30 } },
+    w3a: { slot: "weapon", tier: 3, main: "yami", name: "やみの双剣", desc: "目にもとまらぬ連続斬り", atk: 38, range: 44, interval: 11, targets: 3, cost: { yami: 14, hikari: 10, shizuku: 60 } },
+    w3b: { slot: "weapon", tier: 3, main: "yami", name: "やみの大鎌", desc: "まわりを広くなぎはらう", atk: 72, range: 66, interval: 32, targets: 9, cost: { yami: 14, shizuku: 40, neba: 120 } },
+    p0: { slot: "pick", tier: 0, name: "木のつるはし", dig: 1 },
+    p1: { slot: "pick", tier: 1, main: "copper", name: "銅のつるはし", desc: "ひかり石が掘れる", dig: 1.6, cost: { copper: 6, neba: 6 } },
+    p2: { slot: "pick", tier: 2, main: "hikari", name: "ひかりのつるはし", desc: "やみ水晶が掘れる", dig: 2.7, cost: { hikari: 8, stone: 30 } },
+    p3: { slot: "pick", tier: 3, main: "yami", name: "やみのつるはし", desc: "なんでもサクサク", dig: 4.5, cost: { yami: 10, stone: 80 } },
+    a0: { slot: "armor", tier: 0, name: "ぬのの服", hp: 8 },
+    a1: { slot: "armor", tier: 1, main: "copper", name: "銅のよろい", desc: "", hp: 12, cost: { copper: 10, neba: 12 } },
+    a2: { slot: "armor", tier: 2, main: "hikari", name: "ひかりのよろい", desc: "", hp: 18, cost: { hikari: 12, neba: 50 } },
+    a3: { slot: "armor", tier: 3, main: "yami", name: "やみのよろい", desc: "", hp: 28, cost: { yami: 16, neba: 150 } },
+    b0: { slot: "boots", tier: 0, name: "ふつうのくつ", run: 1, jump: 1, airJumps: 0 },
+    b1: { slot: "boots", tier: 1, main: "copper", name: "銅のくつ", desc: "", run: 1.12, jump: 1.06, airJumps: 0, cost: { copper: 6, neba: 15 } },
+    b2: { slot: "boots", tier: 2, main: "hikari", name: "ひかりのくつ", desc: "空中でもう1回ジャンプ", run: 1.2, jump: 1.06, airJumps: 1, cost: { hikari: 8, shizuku: 15 } },
+    b3: { slot: "boots", tier: 3, main: "yami", name: "やみのくつ", desc: "空中でもう2回ジャンプ", run: 1.35, jump: 1.12, airJumps: 2, cost: { yami: 12, shizuku: 60 } },
+  };
 
   function newPlayer(home) {
     return {
       x: home.x * TILE + 2, y: home.y * TILE + 2, w: 12, h: 14, vx: 0, vy: 0, dir: 1, ground: false, drop: 0,
-      hp: TUNE.playerHp, inv: 0, regen: 0, down: 0, level: 1, xp: 0, cool: 0, swing: 0, dig: null, buffer: 0, coyote: 0, warp: 0,
-      perks: { range: 0, power: 0, speed: 0, multi: 0, legs: 0, dig: 0 }, offers: [],
-      bag: { soil: 0, stone: 0, neba: 0, shizuku: 0, hikari: 0 },
+      hp: GEAR.a0.hp, inv: 0, regen: 0, down: 0, cool: 0, airJumps: 0, swing: 0, dig: null, buffer: 0, coyote: 0, warp: 0,
+      gear: { weapon: "w0", pick: "p0", armor: "a0", boots: "b0" }, owned: { w0: 1, p0: 1, a0: 1, b0: 1 }, found: {},   // found は拾ったことのある素材
+      bag: { soil: 0, stone: 0, neba: 0, shizuku: 0, copper: 0, hikari: 0, yami: 0 },
       unlocked: false, deepest: 0, fieldAcc: 0.8, gauge: 0, wave: 0, waves: 0, kills: 0, collected: 0,
     };
   }
 
   // 放置部屋は「持ち主ごとに1つ」。s.lairs[持ち主ID] に入れる（みんなで遊ぶときもこのまま使える）
   function newLair(owner, x, y) {
-    return { owner, x, y, level: 1, acc: 0, born: 0, chest: { neba: 0, shizuku: 0, stone: 0, xp: 0, kills: 0 }, log: [], view: null };
+    return { owner, x, y, level: 1, acc: 0, born: 0, chest: { neba: 0, shizuku: 0, stone: 0, kills: 0 }, log: [], view: null };
   }
 
   function create(seed) {
     const g = WD.generate(seed);
-    return { version: 2, seed, time: 0, tiles: g.tiles, ground: g.ground, home: g.home, players: {}, lairs: {}, mobs: [], nextId: 1, events: [] };
+    return { version: 3, seed, time: 0, tiles: g.tiles, ground: g.ground, home: g.home, players: {}, lairs: {}, mobs: [], nextId: 1, events: [] };
   }
   function join(s, id) { return (s.players[id] = s.players[id] || newPlayer(s.home)); }
   const viewLair = (s, l) => { l.view = WD.analyze(s.tiles, l, l.level); };
@@ -69,13 +87,40 @@
   const inRange = (l, x, y, pad) => Math.abs(x - l.x) <= CORE_RANGE[l.level].x + (pad || 0) && Math.abs(y - l.y) <= CORE_RANGE[l.level].y + (pad || 0);
   const tileX = (b) => Math.floor((b.x + b.w / 2) / TILE), tileY = (b) => Math.floor((b.y + b.h / 2) / TILE);
   const lairAt = (s, x, y) => Object.values(s.lairs).find((l) => inside(x, y) && l.view.mask[idx(x, y)]) || null;
-  const stats = (p) => ({
-    atk: (7 + p.level * 1.5) * (1 + 0.25 * p.perks.power),
-    range: 30 * (1 + 0.2 * p.perks.range), tall: 20 * (1 + 0.2 * p.perks.range),
-    interval: Math.max(8, Math.round(32 / (1 + 0.15 * p.perks.speed))),
-    targets: 2 + p.perks.multi, run: TUNE.run * (1 + 0.1 * p.perks.legs), hp: TUNE.playerHp + p.perks.legs + Math.floor(p.level / 3),
-    dig: (1 + 0.05 * (p.level - 1)) * (1 + 0.3 * p.perks.dig),
-  });
+  const stats = (p) => {
+    const w = GEAR[p.gear.weapon], b = GEAR[p.gear.boots];
+    return {
+      atk: w.atk, range: w.range, tall: 14 + w.range * 0.22, interval: w.interval, targets: w.targets,
+      run: TUNE.run * b.run, jump: TUNE.jump * b.jump, airJumps: b.airJumps, hp: GEAR[p.gear.armor].hp, dig: GEAR[p.gear.pick].dig,
+    };
+  };
+
+  function gain(s, p, k, n) {
+    p.bag[k] += n;
+    if (n > 0 && !p.found[k]) { p.found[k] = 1; s.events.push({ type: "found", k }); }
+  }
+
+  // ---- 装備づくり。どこでも作れて、作ったらすぐ身につける ----
+  const known = (p, key) => !GEAR[key].main || !!p.found[GEAR[key].main];
+  const canCraft = (p, key) => !!GEAR[key] && !!GEAR[key].cost && !p.owned[key] && known(p, key) && canPay(p, GEAR[key].cost);
+  function equip(s, id, key) {
+    const p = s.players[id];
+    if (!p || !Object.hasOwn(GEAR, key) || !p.owned[key] || p.gear[GEAR[key].slot] === key) return false;
+    const before = stats(p).hp;
+    p.gear[GEAR[key].slot] = key;
+    p.hp = Math.max(1, Math.min(stats(p).hp, p.hp + Math.max(0, stats(p).hp - before)));
+    s.events.push({ type: "equip", key });
+    return true;
+  }
+  function craft(s, id, key) {
+    const p = s.players[id];
+    if (!p || !Object.hasOwn(GEAR, key) || !canCraft(p, key)) return false;
+    pay(p, GEAR[key].cost, -1);
+    p.owned[key] = 1;
+    equip(s, id, key);
+    s.events.push({ type: "craft", key, x: p.x, y: p.y });
+    return true;
+  }
 
   const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   const hitsSolid = (s, x, y, w, h) => {
@@ -168,13 +213,14 @@
     const owner = t === T.CORE ? Object.values(s.lairs).find((l) => l.x === target.x && l.y === target.y) : null;
     if (!base || (owner && owner.owner !== id)) { p.dig = null; return; }   // 人の湧き石は壊せない
     const hard = t === T.SOIL || t === T.ROCK ? LAYERS[layerAt(target.y)].hard : 1, need = Math.max(4, Math.round(base * hard / stats(p).dig));
+    if ((TUNE.pickNeed[t] || 0) > GEAR[p.gear.pick].tier) { p.dig = null; if (s.time % 30 === 0) s.events.push({ type: "tooHard", x: target.x, y: target.y, tile: t }); return; }
     if (!p.dig || p.dig.x !== target.x || p.dig.y !== target.y) p.dig = { x: target.x, y: target.y, n: 0, need };
     if (++p.dig.n % 8 === 1) s.events.push({ type: "chip", x: target.x, y: target.y, tile: t });
     if (p.dig.n < need) return;
     p.dig = null;
-    if (t === T.SOIL) p.bag.soil++;
-    else if (t === T.ROCK) p.bag.stone++;
-    else if (t === T.ORE) { p.bag.hikari++; checkUnlock(s, p); }
+    if (t === T.SOIL) gain(s, p, "soil", 1);
+    else if (t === T.ROCK) gain(s, p, "stone", 1);
+    else if (ORES[t]) { gain(s, p, ORES[t], TUNE.oreYield); s.events.push({ type: "ore", x: target.x, y: target.y, k: ORES[t], n: TUNE.oreYield }); checkUnlock(s, p); }
     else pay(p, Object.values(ITEMS).find((i) => i.tile === t).cost, 1);
     if (owner) {   // しまうときは、たまった分も強化の素材も返す
       collect(s, owner);
@@ -190,12 +236,10 @@
   function collect(s, l) {
     const p = s.players[l.owner], c = l.chest;
     if (!p || !c.kills) return;
-    for (const k of ["neba", "shizuku", "stone"]) p.bag[k] += c[k];
+    for (const k of ["neba", "shizuku", "stone"]) gain(s, p, k, c[k]);
     p.collected += c.kills;
     s.events.push({ type: "collect", ...c, x: l.x, y: l.y });
-    const xp = Math.floor(c.xp);
-    l.chest = { neba: 0, shizuku: 0, stone: 0, xp: 0, kills: 0 };
-    gainXp(s, p, xp);
+    l.chest = { neba: 0, shizuku: 0, stone: 0, kills: 0 };
   }
 
   function upgradeCore(s, id) {
@@ -208,36 +252,11 @@
     return true;
   }
 
-  function choosePerk(s, id, i) {
-    const p = s.players[id], offer = p && p.offers[0];
-    if (!offer || !offer[i]) return false;
-    p.perks[offer[i]]++;
-    p.offers.shift();
-    p.hp = Math.min(stats(p).hp, p.hp + 1);
-    s.events.push({ type: "perk", perk: offer[i] });
-    return true;
-  }
-
-  function gainXp(s, p, xp) {
-    p.xp += xp;
-    while (p.xp >= xpNeed(p.level)) {
-      p.xp -= xpNeed(p.level);
-      p.level++;
-      p.hp = stats(p).hp;
-      const pool = Object.keys(PERKS), offer = [];
-      while (offer.length < 3) offer.push(pool.splice(Math.floor(rng(s) * pool.length), 1)[0]);
-      p.offers.push(offer);
-      s.events.push({ type: "level", level: p.level, x: p.x, y: p.y });
-    }
-  }
-
-  const mobXp = (m) => MOBS[m.kind].xp * Math.pow(1.8, m.lv - 1);
   function kill(s, p, m) {
-    const def = MOBS[m.kind], waving = p.wave > 0, n = waving ? 2 : 1, xp = Math.round(mobXp(m));
-    p.bag[def.drop] += n;
+    const def = MOBS[m.kind], waving = p.wave > 0, n = (waving ? 2 : 1) * m.lv;   // 深い層の敵ほど素材を多く落とす
+    gain(s, p, def.drop, n);
     p.kills++;
-    s.events.push({ type: "kill", kind: m.kind, x: m.x + m.w / 2, y: m.y + m.h / 2, drop: def.drop, n, xp });
-    gainXp(s, p, xp);
+    s.events.push({ type: "kill", kind: m.kind, x: m.x + m.w / 2, y: m.y + m.h / 2, drop: def.drop, n });
     if (!waving && ++p.gauge >= TUNE.waveKills) {
       p.gauge = 0; p.wave = TUNE.waveFrames; p.waves++;
       s.events.push({ type: "wave" });
@@ -248,9 +267,8 @@
     const l = s.lairs[m.lair], def = MOBS[m.kind];
     s.events.push({ type: "trapKill", kind: m.kind, x: m.x + m.w / 2, y: m.y + m.h / 2 });
     if (!l) return;
-    const xp = mobXp(m) * TUNE.trap.xp;
-    l.chest[def.drop]++; l.chest.xp += xp; l.chest.kills++;
-    l.log.push({ t: s.time, k: def.drop, xp });
+    l.chest[def.drop] += m.lv; l.chest.kills++;
+    l.log.push({ t: s.time, k: def.drop, n: m.lv });
   }
 
   const depth = (s, p) => Math.max(0, tileY(p) - s.home.y);
@@ -273,7 +291,11 @@
     // 早押し・踏みはずしの猶予（どちらも6フレーム）
     p.buffer = input.jumpPressed ? 6 : Math.max(0, p.buffer - 1);
     p.coyote = p.ground ? 6 : Math.max(0, p.coyote - 1);
-    if (p.buffer && p.coyote && !input.down) { p.vy = -TUNE.jump; p.buffer = 0; p.coyote = 0; s.events.push({ type: "jump" }); }
+    if (p.buffer && p.coyote && !input.down) { p.vy = -st.jump; p.buffer = 0; p.coyote = 0; s.events.push({ type: "jump" }); }
+    else if (input.jumpPressed && !p.coyote && !input.down && p.airJumps < st.airJumps) {   // 空中ジャンプ（くつの力）
+      p.airJumps++; p.vy = -st.jump * 0.92; p.buffer = 0; s.events.push({ type: "jump", air: true, x: p.x, y: p.y });
+    }
+    if (p.ground) p.airJumps = 0;
     if (!input.jump && p.vy < -2.5) p.vy = -2.5;
     if (input.down && p.ground) p.drop = 8; else if (p.drop) p.drop--;
     p.vy = Math.min(TUNE.maxFall, p.vy + TUNE.gravity);
@@ -320,7 +342,7 @@
     else {
       const m = s.mobs.find((q) => !q.grow && !q.hurt && overlap(p, q));
       if (m) {
-        p.hp -= m.lv; p.inv = TUNE.invincible; p.regen = 0;
+        p.hp -= TUNE.touch[m.lv]; p.inv = TUNE.invincible; p.regen = 0;
         p.vy = -2.5; p.vx = Math.sign(p.x - m.x || 1) * 3;
         s.events.push({ type: "ouch", x: p.x, y: p.y });
         if (p.hp <= 0) { p.down = TUNE.down; p.dig = null; s.events.push({ type: "down" }); }
@@ -468,12 +490,12 @@
 
   // 放置の実績（直近5分から、1分あたりに直す）
   function income(s, id) {
-    const l = s.lairs[id], out = { kills: 0, neba: 0, shizuku: 0, stone: 0, xp: 0, ready: false };
+    const l = s.lairs[id], out = { kills: 0, neba: 0, shizuku: 0, stone: 0, ready: false };
     if (!l) return out;
     const span = Math.min(18000, s.time - l.born) / 3600;
     if (span < 0.5) return out;   // 置いてすぐは、まだ測れない
-    for (const e of l.log) { out.kills++; out[e.k]++; out.xp += e.xp; }
-    for (const k of ["kills", "neba", "shizuku", "stone", "xp"]) out[k] /= span;
+    for (const e of l.log) { out.kills++; out[e.k] += e.n; }
+    for (const k of ["kills", "neba", "shizuku", "stone"]) out[k] /= span;
     out.ready = true;
     return out;
   }
@@ -485,7 +507,6 @@
     const got = { minutes: Math.floor(min), kills: Math.floor(r.kills * min) };
     if (!got.kills) return null;
     for (const k of ["neba", "shizuku", "stone"]) l.chest[k] += got[k] = Math.floor(r[k] * min);
-    l.chest.xp += got.xp = Math.floor(r.xp * min);
     l.chest.kills += got.kills;
     return got;
   }
@@ -505,13 +526,13 @@
   function save(s) { return JSON.stringify(s, (k, v) => (k === "events" || k === "view" ? undefined : v)); }
   function load(text) {
     const s = JSON.parse(text);
-    if (!s || s.version !== 2 || !Array.isArray(s.tiles) || s.tiles.length !== W * H) throw new Error("セーブの形がちがう");
+    if (!s || s.version !== 3 || !Array.isArray(s.tiles) || s.tiles.length !== W * H) throw new Error("セーブの形がちがう");
     s.events = [];
     refresh(s);
     return s;
   }
 
-  const api = { TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, PERKS, xpNeed, create, join, step, stats, place, canPlace, canPay, inReach, upgradeCore, choosePerk, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
+  const api = { TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, step, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWSim = api;
 })(typeof window !== "undefined" ? window : globalThis);

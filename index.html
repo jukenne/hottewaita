@@ -10,17 +10,18 @@
 <div id="app">
   <main>
     <canvas id="game" aria-label="ゲーム画面"></canvas>
-    <div id="offers" hidden></div>
+    <div id="craft" hidden><header><h2>装備を作る</h2><button id="craftClose">[C] とじる</button></header><div id="gear"></div></div>
     <div id="toast" role="status"></div>
     <div id="title">
       <h1><span class="dig">掘</span>って<span class="spring">湧</span>いた</h1>
-      <p>掘って、狩って、もっと深くへ。<br>いつかは、放っておいても稼げる自分だけの部屋を。</p>
+      <p>掘って、狩って、いい装備を作って、もっと深くへ。<br>いつかは、放っておいても稼げる自分だけの部屋を。</p>
       <button id="start">はじめる</button>
-      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　R長押し 地上へ帰る</p>
+      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　R長押し 地上へ帰る　C 装備を作る</p>
     </div>
   </main>
   <footer>
-    <div id="me"><b id="level"></b><div class="bars"><div class="bar hp"><i></i><span></span></div><div class="bar xp"><i></i><span></span></div></div></div>
+    <div class="bars"><div class="bar hp"><i></i><span></span></div></div>
+    <button id="craftOpen">[C] 装備を作る</button>
     <div id="hotbar"></div>
     <div id="bag"></div>
   </footer>

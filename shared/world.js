@@ -2,8 +2,8 @@
 (function (root) {
   "use strict";
   const TILE = 16, W = 160, H = 96, SKY = 14;   // SKY より上はずっと空
-  // SOIL〜BED と ORE は壁。PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）はすり抜ける
-  const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8 };
+  // SOIL〜BED と鉱石（COPPER 銅・ORE ひかり石・YAMI やみ水晶）は壁。PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）はすり抜ける
+  const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8, COPPER: 9, YAMI: 10 };
   // 深さの層。top はその層が始まる行。hard は土や岩の硬さの倍率。mobs は自然に湧く敵の割合
   const LAYERS = [
     { name: "地上と浅い土", top: 0, lv: 1, hard: 1, mobs: { slime: 1 } },
@@ -26,7 +26,7 @@
   const idx = (x, y) => y * W + x;
   const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
   const get = (tiles, x, y) => (inside(x, y) ? tiles[idx(x, y)] : T.BED);
-  const isSolid = (t) => t === T.SOIL || t === T.ROCK || t === T.BED || t === T.ORE;
+  const isSolid = (t) => t === T.SOIL || t === T.ROCK || t === T.BED || t === T.ORE || t === T.COPPER || t === T.YAMI;
   // 立てる場所：足もとが床で、頭の上までの2マスが空いている（足場を詰めこんだり、トゲ玉を置いたマスは数えない）
   const open = (tiles, x, y) => { const t = get(tiles, x, y); return !isSolid(t) && t !== T.PLAT && t !== T.TRAP; };
   const standable = (tiles, x, y) => {
@@ -72,14 +72,24 @@
       const x = home.x + 7 + i, y = ground[home.x] + Math.floor(i * 0.75) - 1;
       for (let k = -2; k <= 1; k++) if (inside(x, y + k)) tiles[idx(x, y + k)] = T.AIR;
     }
-    // ひかり石：中層から下、洞窟の壁ぎわに多い
-    let left = 90;
-    for (let n = 0; n < 60000 && left > 0; n++) {
-      const x = 1 + Math.floor(R() * (W - 2)), y = LAYERS[1].top + 3 + Math.floor(R() * (H - LAYERS[1].top - 5));
-      if (!isSolid(tiles[idx(x, y)])) continue;
-      const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => get(tiles, x + dx, y + dy) === T.AIR);
-      if (near || R() < 0.05) { tiles[idx(x, y)] = T.ORE; left--; }
-    }
+    // 鉱石：層ごとに採れる物がちがう。2〜4こかたまりで、洞窟の壁ぎわに多い
+    const vein = (tile, count, top, bottom) => {
+      let left = count;
+      for (let n = 0; n < 60000 && left > 0; n++) {
+        let x = 1 + Math.floor(R() * (W - 2)), y = top + Math.floor(R() * (bottom - top));
+        const soil = (a, b) => b >= top && b < bottom && b > ground[a] + 2 && (get(tiles, a, b) === T.SOIL || get(tiles, a, b) === T.ROCK);
+        if (!soil(x, y)) continue;
+        const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => get(tiles, x + dx, y + dy) === T.AIR);
+        if (!near && R() > 0.05) continue;
+        for (let k = 1 + Math.floor(R() * 4); k > 0 && left > 0; k--) {
+          if (soil(x, y)) { tiles[idx(x, y)] = tile; left--; }
+          if (R() < 0.5) x = Math.max(1, Math.min(W - 2, x + (R() < 0.5 ? 1 : -1))); else y += R() < 0.5 ? 1 : -1;
+        }
+      }
+    };
+    vein(T.COPPER, 110, SKY + 6, LAYERS[1].top);
+    vein(T.ORE, 110, LAYERS[1].top + 2, H - 1);
+    vein(T.YAMI, 80, LAYERS[2].top + 2, H - 1);
     // 自然の水ごけ
     for (let y = LAYERS[1].top; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (tiles[idx(x, y)] === T.AIR && standable(tiles, x, y) && R() < 0.06) tiles[idx(x, y)] = T.MOSS;
     for (let y = 0; y < H; y++) { tiles[idx(0, y)] = T.BED; tiles[idx(W - 1, y)] = T.BED; }
