@@ -1,12 +1,19 @@
-// 世界（地形）と「狩場の見立て」。画面には一切触らない：ブラウザ・サーバー・テストで同じものを使う
+// 世界（地形）と「放置部屋の見立て」。画面には一切触らない：ブラウザ・サーバー・テストで同じものを使う
 (function (root) {
   "use strict";
-  const TILE = 16, W = 40, H = 22;
-  // SOIL〜BED は壁。PLAT は上にだけ乗れる足場。MOSS（水ごけ）と CORE（湧き石）はすり抜ける置き物
-  const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6 };
+  const TILE = 16, W = 160, H = 96, SKY = 14;   // SKY より上はずっと空
+  // SOIL〜BED と ORE は壁。PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）はすり抜ける
+  const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8 };
+  // 深さの層。top はその層が始まる行。hard は土や岩の硬さの倍率。mobs は自然に湧く敵の割合
+  const LAYERS = [
+    { name: "地上と浅い土", top: 0, lv: 1, hard: 1, mobs: { slime: 1 } },
+    { name: "しめった洞窟", top: 40, lv: 2, hard: 1.8, mobs: { slime: 0.45, jelly: 0.35, roller: 0.2 } },
+    { name: "ふかい闇", top: 68, lv: 3, hard: 3, mobs: { slime: 0.25, jelly: 0.4, roller: 0.35 } },
+  ];
+  const layerAt = (y) => (y >= LAYERS[2].top ? 2 : y >= LAYERS[1].top ? 1 : 0);
   // 湧き石のレベルごとの届く範囲（中心から何マスか）
   const CORE_RANGE = [null, { x: 9, y: 5 }, { x: 12, y: 7 }, { x: 16, y: 9 }];
-  const MIN_FLOOR = 4;   // これ以上つながった床を「1段」と数える
+  const MIN_FLOOR = 4;   // 同じ高さに立てる床がこれだけあれば「1段」と数える
 
   function rng(state) {   // 種つき乱数。同じ種なら同じ結果になるのでテストできる
     state.seed = (state.seed + 0x6D2B79F5) | 0;
@@ -19,72 +26,98 @@
   const idx = (x, y) => y * W + x;
   const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
   const get = (tiles, x, y) => (inside(x, y) ? tiles[idx(x, y)] : T.BED);
-  const isSolid = (t) => t === T.SOIL || t === T.ROCK || t === T.BED;
+  const isSolid = (t) => t === T.SOIL || t === T.ROCK || t === T.BED || t === T.ORE;
+  // 立てる場所：足もとが床で、頭の上までの2マスが空いている（足場を詰めこんだり、トゲ玉を置いたマスは数えない）
+  const open = (tiles, x, y) => { const t = get(tiles, x, y); return !isSolid(t) && t !== T.PLAT && t !== T.TRAP; };
+  const standable = (tiles, x, y) => {
+    const below = get(tiles, x, y + 1);
+    return (isSolid(below) || below === T.PLAT) && open(tiles, x, y) && open(tiles, x, y - 1);
+  };
 
   function generate(seed) {
-    const r = { seed };
-    const tiles = new Array(W * H).fill(T.SOIL);
-    // 岩のかたまり。下へ行くほど多い
-    for (let i = 0; i < 34; i++) {
-      const cx = Math.floor(rng(r) * W), cy = Math.floor(Math.sqrt(rng(r)) * H), size = 1 + rng(r) * 1.8;
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (Math.hypot(x - cx, y - cy) < size) tiles[idx(x, y)] = T.ROCK;
+    const r = { seed }, R = () => rng(r);
+    let tiles = new Array(W * H).fill(T.AIR);
+    // 地面の起伏。出発点のまわりは平ら
+    const home = { x: W / 2, y: 0 }, ground = [], a = R() * 9, b = R() * 9;
+    for (let x = 0; x < W; x++) {
+      const flat = Math.min(1, Math.max(0, (Math.abs(x - home.x) - 6) / 12));
+      ground.push(Math.round(SKY + 4 + flat * (Math.sin(x / 9 + a) * 2 + Math.sin(x / 23 + b) * 2)));
+    }
+    home.y = ground[home.x] - 1;
+    // 洞窟：ばらばらの穴を、まわりにならして丸くつなげる
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (y < ground[x]) continue;
+      const deep = y - ground[x];
+      tiles[idx(x, y)] = deep > 7 && R() < 0.455 ? T.AIR : T.SOIL;
+    }
+    for (let n = 0; n < 4; n++) {
+      const next = tiles.slice();
+      for (let y = SKY; y < H; y++) for (let x = 0; x < W; x++) {
+        if (y < ground[x] + 6) continue;
+        let walls = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (isSolid(get(tiles, x + dx, y + dy))) walls++;
+        next[idx(x, y)] = walls >= 5 ? T.SOIL : T.AIR;
+      }
+      tiles = next;
+    }
+    // 岩のかたまり。深いほど多い
+    for (let i = 0; i < 150; i++) {
+      const cx = Math.floor(R() * W), cy = SKY + 12 + Math.floor(Math.sqrt(R()) * (H - SKY - 12)), size = 1 + R() * 2.6;
+      for (let y = Math.max(0, cy - 4); y < Math.min(H, cy + 5); y++) for (let x = Math.max(0, cx - 4); x < Math.min(W, cx + 5); x++) {
+        if (Math.hypot(x - cx, y - cy) < size && tiles[idx(x, y)] === T.SOIL) tiles[idx(x, y)] = T.ROCK;
       }
     }
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) tiles[idx(x, y)] = T.BED;
+    // 入口：出発点の右から、最初の洞窟まで下り坂を掘っておく（どこへ行けばいいか見て分かるように）
+    for (let i = 0; i < 22; i++) {
+      const x = home.x + 7 + i, y = ground[home.x] + Math.floor(i * 0.75) - 1;
+      for (let k = -2; k <= 1; k++) if (inside(x, y + k)) tiles[idx(x, y + k)] = T.AIR;
     }
-    // 最初の小部屋（せまい。ここから広げる）
-    for (let y = 9; y <= 11; y++) for (let x = 16; x <= 23; x++) tiles[idx(x, y)] = T.AIR;
-    for (let x = 15; x <= 24; x++) if (tiles[idx(x, 12)] === T.ROCK) tiles[idx(x, 12)] = T.SOIL;
-    const core = { x: 20, y: 11 };
-    tiles[idx(core.x, core.y)] = T.CORE;
-    return { tiles, core };
+    // ひかり石：中層から下、洞窟の壁ぎわに多い
+    let left = 90;
+    for (let n = 0; n < 60000 && left > 0; n++) {
+      const x = 1 + Math.floor(R() * (W - 2)), y = LAYERS[1].top + 3 + Math.floor(R() * (H - LAYERS[1].top - 5));
+      if (!isSolid(tiles[idx(x, y)])) continue;
+      const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => get(tiles, x + dx, y + dy) === T.AIR);
+      if (near || R() < 0.05) { tiles[idx(x, y)] = T.ORE; left--; }
+    }
+    // 自然の水ごけ
+    for (let y = LAYERS[1].top; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (tiles[idx(x, y)] === T.AIR && standable(tiles, x, y) && R() < 0.06) tiles[idx(x, y)] = T.MOSS;
+    for (let y = 0; y < H; y++) { tiles[idx(0, y)] = T.BED; tiles[idx(W - 1, y)] = T.BED; }
+    for (let x = 0; x < W; x++) tiles[idx(x, H - 1)] = T.BED;
+    return { tiles, ground, home };
   }
 
-  // 狩場の見立て：湧き石からつながっている空間を調べ、広さ・段数・水ごけから湧き方を決める
+  // 放置部屋の見立て：湧き石からつながっている空間を調べ、広さ・段数・水ごけ・トゲ玉から湧き方を決める
   function analyze(tiles, core, coreLevel) {
-    const none = { cells: [], stand: [], moss: [], floor: 0, dan: 0, max: 0, perMin: 0, waterRatio: 0 };
-    if (!core) return none;
-    const range = CORE_RANGE[coreLevel];
-    const seen = new Uint8Array(W * H), cells = [], queue = [[core.x, core.y]];
-    seen[idx(core.x, core.y)] = 1;
+    const range = CORE_RANGE[coreLevel], mask = new Uint8Array(W * H), queue = [[core.x, core.y]];
+    const stand = [], moss = [], rows = new Map();
+    let traps = 0, size = 0;
+    mask[idx(core.x, core.y)] = 1;
     while (queue.length) {
-      const [x, y] = queue.pop();
-      cells.push({ x, y });
+      const [x, y] = queue.pop(), t = tiles[idx(x, y)];
+      size++;
+      if (t === T.MOSS) moss.push({ x, y });
+      if (t === T.TRAP) traps++;
+      if (standable(tiles, x, y)) { stand.push({ x, y }); rows.set(y, (rows.get(y) || 0) + 1); }
       for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-        if (!inside(nx, ny) || seen[idx(nx, ny)] || isSolid(tiles[idx(nx, ny)])) continue;
+        if (!inside(nx, ny) || mask[idx(nx, ny)] || isSolid(tiles[idx(nx, ny)])) continue;
         if (Math.abs(nx - core.x) > range.x || Math.abs(ny - core.y) > range.y) continue;
-        seen[idx(nx, ny)] = 1;
+        mask[idx(nx, ny)] = 1;
         queue.push([nx, ny]);
       }
     }
-    // 立てる場所：足もとが床で、頭の上までの2マスが空いている（＝足場を詰めこみすぎると数えない）
-    const open = (x, y) => { const t = get(tiles, x, y); return !isSolid(t) && t !== T.PLAT; };
-    const stand = [], moss = [], rows = new Map();
-    for (const c of cells) {
-      if (get(tiles, c.x, c.y) === T.MOSS) moss.push(c);
-      const below = get(tiles, c.x, c.y + 1);
-      if (open(c.x, c.y) && open(c.x, c.y - 1) && (isSolid(below) || below === T.PLAT)) {
-        stand.push(c);
-        if (!rows.has(c.y)) rows.set(c.y, []);
-        rows.get(c.y).push(c.x);
-      }
-    }
     let dan = 0;
-    for (const xs of rows.values()) {
-      xs.sort((a, b) => a - b);
-      let run = 1, best = 1;
-      for (let i = 1; i < xs.length; i++) { run = xs[i] === xs[i - 1] + 1 ? run + 1 : 1; best = Math.max(best, run); }
-      if (best >= MIN_FLOOR) dan++;
-    }
+    for (const n of rows.values()) if (n >= MIN_FLOOR) dan++;
     const floor = stand.length;
-    const perMin = floor ? Math.round((10 + floor * 0.55) * (1 + 0.3 * Math.max(0, dan - 1))) : 0;
-    const max = floor ? Math.min(28, 2 + Math.floor(floor / 5)) : 0;
-    return { cells, stand, moss, floor, dan, max, perMin, waterRatio: Math.min(0.7, moss.length * 0.1) };
+    return {
+      mask, stand, moss, traps, floor, dan, size,
+      perMin: floor ? Math.round((10 + floor * 0.55) * (1 + 0.3 * Math.max(0, dan - 1))) : 0,
+      max: floor ? Math.min(28, 2 + Math.floor(floor / 5)) : 0,
+      waterRatio: floor ? Math.min(0.7, moss.length * 0.1) : 0,
+    };
   }
 
-  const api = { TILE, W, H, T, CORE_RANGE, rng, idx, inside, get, isSolid, generate, analyze };
+  const api = { TILE, W, H, SKY, T, LAYERS, CORE_RANGE, layerAt, rng, idx, inside, get, isSolid, standable, generate, analyze };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWWorld = api;
 })(typeof window !== "undefined" ? window : globalThis);

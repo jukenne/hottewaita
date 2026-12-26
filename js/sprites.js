@@ -27,8 +27,13 @@
       ".ccccckccckcccc.", ".ccccccccccccc..", ".CCCCCCCCCCCCCC.", "..C..C..C..C.C..", "..c..C..c..C.c..", "..c...c.c...cc..",
       "...c..c..c..c...", "...c.c...c.c....", "................", "................",
     ],
+    roller: [
+      "................", ".....sssss......", "...sssssssss....", "..sswwsssssss...", "..swwssssSsss...", ".ssswssssssSss..",
+      ".ssssssssssssss.", ".ssssskkssskkss.", ".sSsssykssskyss.", ".ssssssssssssss.", ".sSssssskksssSs.", "..ssSsssssssss..",
+      "..SsssssssSssS..", "...SSssssssSS...", ".....SSSSSS.....", "................",
+    ],
   };
-  const TINT = { 1: null, 2: { g: "#ffb45a", G: "#cf6d2e", c: "#ff9fc4", C: "#d6528c" }, 3: { g: "#b58cff", G: "#7a55d6", c: "#ffe27a", C: "#e09b2d" } };
+  const TINT = { 1: null, 2: { g: "#ffb45a", G: "#cf6d2e", c: "#ff9fc4", C: "#d6528c", s: "#9aa3b5", S: "#6b7388" }, 3: { g: "#b58cff", G: "#7a55d6", c: "#ffe27a", C: "#e09b2d", s: "#8a6f9e", S: "#5c4672" } };
   const cache = {};
   function get(name, opt) {
     const o = opt || {}, key = [name, o.flip ? 1 : 0, o.lv || 1, o.white ? 1 : 0].join();

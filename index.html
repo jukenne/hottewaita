@@ -14,9 +14,9 @@
     <div id="toast" role="status"></div>
     <div id="title">
       <h1><span class="dig">掘</span>って<span class="spring">湧</span>いた</h1>
-      <p>地下に自分だけの「狩場」を作ろう。<br>部屋の形で、湧く敵がどんどん増える。</p>
+      <p>掘って、狩って、もっと深くへ。<br>いつかは、放っておいても稼げる自分だけの部屋を。</p>
       <button id="start">はじめる</button>
-      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK</p>
+      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　R長押し 地上へ帰る</p>
     </div>
   </main>
   <footer>
@@ -25,27 +25,26 @@
     <div id="bag"></div>
   </footer>
   <aside>
-    <section id="lair">
-      <h2>この狩場</h2>
-      <div class="big"><span id="perMin">0</span><small>体/分 湧く</small><em id="diff"></em></div>
-      <dl>
-        <dt>床の広さ</dt><dd id="floor"></dd>
-        <dt>段の数</dt><dd id="dan"></dd>
-        <dt>水ごけ</dt><dd id="moss"></dd>
-        <dt>敵の種類</dt><dd id="mix"></dd>
-      </dl>
-      <p id="advice"></p>
+    <section id="here">
+      <h2><span id="layer"></span><span id="depth"></span></h2>
+      <canvas id="map" aria-label="地図"></canvas>
       <h3>大湧きまで</h3>
       <div class="bar wave"><i></i><span></span></div>
-      <h3>いまの稼ぎ</h3>
-      <p id="actual"></p>
     </section>
-    <section id="core">
-      <h2>湧き石 <span id="coreLv"></span></h2>
+    <section id="goal"><h2>つぎの目標</h2><p id="goalText"></p></section>
+    <section id="lair" hidden>
+      <h2>放置部屋 <span id="coreLv"></span></h2>
+      <div class="big"><span id="perMin">0</span><small>体/分 湧く</small><em id="diff"></em></div>
+      <dl>
+        <dt>床 / 段</dt><dd id="floor"></dd>
+        <dt>トゲ玉 / 水ごけ</dt><dd id="moss"></dd>
+        <dt>放置の稼ぎ</dt><dd id="actual"></dd>
+        <dt>たまった分</dt><dd id="chest"></dd>
+      </dl>
+      <p id="advice"></p>
       <div id="coreCost"></div>
       <button id="upgrade"></button>
     </section>
-    <section id="goal"><h2>つぎの目標</h2><p id="goalText"></p></section>
     <div id="menu"><button id="sound"></button><button id="reset">さいしょから</button></div>
   </aside>
 </div>
