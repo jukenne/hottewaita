@@ -1,5 +1,5 @@
 const test = require("node:test"), assert = require("node:assert"), fs = require("fs"), os = require("os"), path = require("path"), http = require("http");
-const WD = require("../shared/world.js"), SIM = require("../shared/sim.js"), { start } = require("../server/index.js"), { cleanName } = require("../server/game.js");
+const WD = require("../shared/world.js"), SIM = require("../shared/sim.js"), { start, readFriends } = require("../server/index.js"), { cleanName } = require("../server/game.js");
 const { TILE, T, idx } = WD, PASS = "TESTPASS", wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, what) { for (let i = 0; i < 300; i++) { const v = fn(); if (v) return v; await wait(10); } throw new Error("待っても起きなかった: " + (what || fn)); }
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "hw-")); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
@@ -81,7 +81,7 @@ test("鉱石は15分後、近くに人がいなければ復活する", () => {
 test("画面側：届いた世界が1人用と同じ形に組み上がり、移動は手もとで進み、操作の途中に届いた古い持ち物では戻らない", async (t) => {
   const srv = await up(t), vm = require("vm"), sent = [], store = {}; let world = null, id = "";
   class Sock extends WebSocket { constructor(u) { super(u, { headers: { origin: srv.url.slice(0, -1) } }); } send(d) { sent.push(JSON.parse(d)); super.send(d); } }
-  const box = { document: { body: { dataset: { online: srv.build } } }, location: { host: new URL(srv.url).host }, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, WebSocket: Sock, crypto: globalThis.crypto, setTimeout: () => 0, clearTimeout() {}, HWRender: { cam: {} } }; box.window = box; vm.createContext(box);
+  const box = { document: { body: { dataset: { online: srv.build } } }, location: { host: new URL(srv.url).host }, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, WebSocket: Sock, crypto: globalThis.crypto, performance, setTimeout: () => 0, clearTimeout() {}, HWRender: { cam: {} } }; box.window = box; vm.createContext(box);
   for (const f of ["shared/world.js", "shared/sim.js", "js/net.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", f), "utf8"), box, f);
   box.HWNet.join("あき", PASS, { welcome: (s, i) => { world = s; id = i; }, lost() {}, refused(r) { throw new Error(r); } }); await until(() => box.HWNet.live);
   const s = srv.game.s, p = s.players[id], mine = world.players[id]; p.inv = 1e9; for (const k of ["soil", "copper"]) SIM.drop(s, k, 2, p.x + 90, p.y); SIM.give(p, "soil", 40);
@@ -92,4 +92,25 @@ test("画面側：届いた世界が1人用と同じ形に組み上がり、移�
   for (let i = 0; i < 6; i++) { const [a, b] = i % 2 ? ["s0", "s9"] : ["s9", "s0"]; box.HWNet.act("move", [a, b, 40]); box.HWSim.move(world, id, a, b, 40); assert.ok(mine.slots[i % 2 ? 9 : 0]); await wait(15); assert.ok(mine.slots[i % 2 ? 9 : 0], "一瞬もどった"); }
   await wait(150); assert.deepStrictEqual(JSON.parse(JSON.stringify(mine.slots)), JSON.parse(JSON.stringify(p.slots)));
   SIM.teleport(p, 100, 100); await until(() => mine.tp === p.tp); assert.strictEqual(mine.x, 100);
+});
+test("名簿：載っていない相手は何も返さず切る。名簿は動かしたまま変えられ、外した人はすぐ切れる。読めない行は無視", async (t) => {
+  const dir = tmp(t), srv = await start({ dir, pass: PASS, seed: 1, allow: new Map() }), at = new URL(srv.url); t.after(() => srv.stop());
+  // 127.0.0.2 も自分のPCなので、「別の相手」のかわりに使える
+  const get = (localAddress) => new Promise((ok) => http.get({ host: at.hostname, port: at.port, localAddress, agent: false }, (r) => { r.resume(); ok(r.statusCode); }).on("error", () => ok("切れた")));
+  assert.strictEqual(await get("127.0.0.1"), 200); assert.strictEqual(await get("127.0.0.2"), "切れた");
+  srv.setAllow(new Map([["127.0.0.2", "たろう"]])); assert.strictEqual(await get("127.0.0.2"), 200); assert.strictEqual(await get("127.0.0.3"), "切れた");
+  const sock = require("net").connect({ host: at.hostname, port: at.port, localAddress: "127.0.0.2" }); let shut = false; sock.on("close", () => { shut = true; }).on("error", () => {}).resume();
+  sock.write(`GET /ws HTTP/1.1\r\nHost: ${at.host}\r\nOrigin: ${at.origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${Buffer.alloc(16).toString("base64")}\r\n\r\n`);
+  await until(() => srv.conns.size === 1); srv.setAllow(new Map()); await until(() => shut, "外したら切れる");
+  assert.strictEqual(readFriends(dir).ips.size, 0);   // 最初に作る見本の行は、# が付いているので入らない
+  fs.writeFileSync(path.join(dir, "friends.txt"), "\ufeff25.1.2.3 たろう\r\n# 25.9.9.9\r\n 25.4.5.6\t# メモ\r\n192.168.0.5 LAN\r\n25.1.2 だめ\r\n0.0.0.0\r\n");
+  const f = readFriends(dir); assert.deepStrictEqual([...f.ips], [["25.1.2.3", "たろう"], ["25.4.5.6", ""]]); assert.strictEqual(f.bad.length, 3);
+});
+test("同じ世界のサーバーは2つ同時に動かせない。止めれば、また動かせる", async (t) => {
+  const dir = tmp(t), one = await up(t, dir); await assert.rejects(start({ dir, pass: PASS }), /もう動いています/); await one.end(); const two = await up(t, dir); await two.end();
+});
+test("位置：一瞬とまってまとめて届いた移動は通し、速すぎる移動は押し戻す", async (t) => {
+  const srv = await up(t), a = await joined(srv, "あき"), s = srv.game.s, p = s.players[a.id]; p.inv = 1e9; const tp = p.tp, y = p.y - 40, x = p.x;
+  a.at({ y }); for (let i = 1; i <= 8; i++) a.at({ x: x + (i % 2) * 28, y }); await until(() => p.x === x && p.y === y && srv.game.s.time > 0); await wait(100); assert.strictEqual(p.tp, tp);
+  for (let i = 0; i < 40; i++) a.at({ x: x + (i % 2 ? 0 : 60), y }); await until(() => p.tp > tp, "速すぎ");
 });

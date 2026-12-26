@@ -1,8 +1,8 @@
 // みんなで遊ぶためのサーバー。外部パッケージは使わない。
 //   node server/index.js            … data/config.json の設定で起動（なければ作る）
-// 守り: 配るのは一覧のファイルだけ／合言葉／別サイトからの接続を断る（Origin・Host）／大きさ・回数・人数の上限
+// 守り: 名簿の友達だけ（Hamachi のとき）／配るのは一覧のファイルだけ／合言葉／別サイトからの接続を断る（Origin・Host）／大きさ・回数・人数の上限
 "use strict";
-const http = require("http"), fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto");
+const http = require("http"), net = require("net"), fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto");
 const ws = require("./ws.js"), SIM = require("../shared/sim.js");
 const { createGame } = require("./game.js"), { createStore } = require("./store.js");
 
@@ -50,7 +50,34 @@ function hostOf(bind) {
   throw new Error("Hamachi の IP（25.x.x.x）が見つかりません。Hamachi を起動して接続してから、もう一度");
 }
 
-async function start({ dir, bind = "local", port = 0, pass, seed, log = () => {} }) {
+// 友達の名簿 data/friends.txt。1行に1人「25.x.x.x 名前」。# から後ろはメモ
+const FRIENDS = "# 入れてよい友達。1行に1人、Hamachi の IP（25. で始まる番号）と名前を書いて保存する。\r\n# サーバーを動かしたままでも、数秒で反映される。\r\n# 例:  25.0.0.0 たろう\r\n";
+function readFriends(dir) {
+  const file = path.join(dir, "friends.txt"), ips = new Map(), bad = [];
+  if (!fs.existsSync(file)) fs.writeFileSync(file, FRIENDS);
+  for (const raw of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const line = raw.replace(/^\ufeff/, "").replace(/#.*/, "").trim(), [ip, ...name] = line.split(/[\s,]+/);
+    if (!line) continue;
+    if (net.isIPv4(ip) && ip.startsWith("25.")) ips.set(ip, name.join(" ")); else bad.push(line.slice(0, 40));
+  }
+  return { ips, bad };
+}
+
+// 同じ世界を2つのサーバーで開くと、保存が打ち消し合って記録が消える。名前つきの通り道を1つ押さえて防ぐ（落ちても自動で外れる）
+function lock(dir) {
+  const id = "hottewaita-" + crypto.createHash("sha256").update(path.resolve(dir).toLowerCase()).digest("hex").slice(0, 16), srv = net.createServer((c) => c.destroy());
+  return new Promise((ok, no) => {
+    srv.once("error", () => no(new Error("この世界のサーバーは、もう動いています。先に、もう1つの黒い画面を Ctrl+C で止めてください")));
+    srv.listen(process.platform === "win32" ? "\\\\.\\pipe\\" + id : "\0" + id, () => ok(() => new Promise((r) => srv.close(r))));
+  });
+}
+
+async function start(o) {
+  const free = await lock(o.dir);
+  try { return await run(o, free); } catch (e) { await free(); throw e; }
+}
+// allow: 入れてよい IP の一覧（Set か Map）。null なら調べない（このPCだけのとき）
+async function run({ dir, bind = "local", port = 0, pass, seed, allow = null, log = () => {} }, free) {
   const store = createStore(dir), saved = store.load(), { map, build } = readFiles();
   const s = saved ? saved.s : SIM.create(seed === undefined ? crypto.randomInt(1e9) : seed);
   if (saved) {   // 止まっていた間の、放置部屋の稼ぎ
@@ -69,10 +96,19 @@ async function start({ dir, bind = "local", port = 0, pass, seed, log = () => {}
     if (!hosts.has(req.headers.host)) return void req.socket.destroy();
     const f = (req.method === "GET" || req.method === "HEAD") && map.get((req.url || "").split("?")[0]);
     if (!f) { res.writeHead(404, HEAD); return void res.end(); }
-    res.writeHead(200, { ...HEAD, "Content-Type": f.type, "Content-Length": f.data.length });
+    // フォントは大きい（2MB）うえに変わらないので、ブラウザに覚えてもらう。ほかは、直したらすぐ届くように毎回送る
+    res.writeHead(200, { ...HEAD, ...(f.type === MIME[".ttf"] && { "Cache-Control": "max-age=604800" }), "Content-Type": f.type, "Content-Length": f.data.length });
     res.end(req.method === "HEAD" ? undefined : f.data);
   });
   server.maxConnections = 100;
+  // 名簿にない相手は、何も返さずに切る。自分のPCだけはいつも入れる
+  const plain = (socket) => String(socket.remoteAddress).replace(/^::ffff:/, ""), mayEnter = (ip) => !allow || ip === host || allow.has(ip), told = new Map();
+  server.on("connection", (socket) => {
+    const ip = plain(socket);
+    if (mayEnter(ip)) return;
+    socket.destroy();
+    if (Date.now() - (told.get(ip) || 0) > 60000 && told.size < 200) { told.set(ip, Date.now()); log(`名簿にない ${ip} を断った。友達なら data\\friends.txt に書き足して保存`); }
+  });
 
   server.on("upgrade", (req, socket) => {
     const ip = String(socket.remoteAddress), key = req.headers["sec-websocket-key"], blocked = () => { const f = fails.get(ip); return !!f && f.until > Date.now(); };
@@ -84,7 +120,7 @@ async function start({ dir, bind = "local", port = 0, pass, seed, log = () => {}
     socket.setNoDelay(true);
     const parse = ws.createParser(LIMIT.bytes);
     let pid = null, closed = false, windowAt = Date.now(), count = 0, seen = Date.now();
-    const conn = { sent: 0, kick(reason) { send({ t: "bye", reason }); close(); }, beat() { if (Date.now() - seen > LIMIT.idle) close(); else if (!closed) socket.write(ws.encode(9, Buffer.alloc(0))); } };
+    const conn = { sent: 0, ip: plain(socket), drop: () => close(), kick(reason) { send({ t: "bye", reason }); close(); }, beat() { if (Date.now() - seen > LIMIT.idle) close(); else if (!closed) socket.write(ws.encode(9, Buffer.alloc(0))); } };
     conns.add(conn);
     const hello = setTimeout(() => { if (!pid) close(); }, LIMIT.hello);
     function send(msg) {
@@ -130,6 +166,7 @@ async function start({ dir, bind = "local", port = 0, pass, seed, log = () => {}
           if (!pid) { if (m.t === "hello") onHello(m); }
           else if (m.t === "i") game.input(pid, m);
           else if (m.t === "a") game.act(pid, m);
+          else if (m.t === "p" && Number.isFinite(m.c)) send({ t: "p", c: m.c });   // 応答の速さを測る
         }
       } catch (e) { log("変なデータで切断: " + e.message); close(); }   // 1人の変なデータで全体を止めない
     });
@@ -154,18 +191,22 @@ async function start({ dir, bind = "local", port = 0, pass, seed, log = () => {}
   save();
   return {
     url: `http://${host}:${at}/`, build, game, load, conns, save,
-    async stop() { timers.forEach(clearInterval); conns.forEach((c) => c.kick("stop")); save(); server.closeAllConnections(); await new Promise((ok) => server.close(ok)); },
+    setAllow(list) { allow = list; for (const c of conns) if (!mayEnter(c.ip)) c.drop(); },
+    async stop() { timers.forEach(clearInterval); conns.forEach((c) => c.kick("stop")); save(); server.closeAllConnections(); await new Promise((ok) => server.close(ok)); await free(); },
   };
 }
 
-module.exports = { start, loadConfig, LIMIT };
+module.exports = { start, loadConfig, readFriends, LIMIT };
 
 if (require.main === module) {
   const dir = process.env.HW_DATA || path.join(ROOT, "data");
   (async () => {
     const c = loadConfig(dir), stamp = () => new Date().toLocaleTimeString("ja-JP");
-    const srv = await start({ dir, ...c, log: (m) => console.log(stamp(), m) });
+    const open = c.bind === "hamachi", log = (m) => console.log(stamp(), m), first = open ? readFriends(dir) : null;
+    const srv = await start({ dir, ...c, allow: first && first.ips, log });
+    const tell = (f) => { log(`入れる友達 ${f.ips.size}人` + (f.ips.size ? "：" + [...f.ips].map(([ip, n]) => n || ip).join("、") : "（data\\friends.txt に友達の IP を書くと入れる）")); for (const b of f.bad) log("friends.txt の読めない行: " + b); };
     console.log(`\n  掘って湧いた サーバー\n\n  遊ぶ場所  ${srv.url}   ${c.bind === "local" ? "（このPCだけ）" : "（Hamachi の友達も入れる）"}\n  合言葉    ${c.pass}\n\n  止めるときは Ctrl+C（世界は30秒ごとと、止めるときに保存）\n`);
+    if (open) { tell(first); fs.watchFile(path.join(dir, "friends.txt"), { interval: 2000 }, () => { try { const f = readFriends(dir); srv.setAllow(f.ips); tell(f); } catch (e) { log("friends.txt を読めなかった: " + e.message); } }); }
     let ending = false;
     const end = async () => { if (ending) return; ending = true; console.log("保存して止めます"); await srv.stop(); process.exit(0); };
     process.on("SIGINT", end); process.on("SIGTERM", end); process.on("SIGHUP", end); process.on("SIGBREAK", end);

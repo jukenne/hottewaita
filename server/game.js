@@ -9,6 +9,7 @@ const VIEW = { x: 27 * TILE, y: 18 * TILE };   // この範囲の敵・落とし
 const MAX_ONLINE = 10, MAX_PEOPLE = 40, IDLE = 90;
 const PRIVATE = new Set(["found", "unlock", "wave", "waveEnd", "coreUp", "craft", "tooHard", "wake", "full", "pick", "equip"]);   // 本人だけに見せる知らせ
 const GUESSED = new Set(["move", "quick", "takeAll", "equip"]);   // 画面側が先に動かしておく操作（知らせも画面側で出ている）
+const ROOM = 600;   // 動いてよい距離のたくわえ（ドット）。時間でたまり、動いた分だけ減る。通信が一瞬止まって、位置がまとめて届いても押し戻さない
 const r1 = (v) => Math.round(v * 10) / 10;
 
 // 名前：見えない文字や向きを変える文字を除き、1〜10文字。だめなら ""
@@ -41,7 +42,7 @@ function createGame(s) {
     }
     const p = SIM.join(s, pid);
     p.name = name; p.remote = true; p.tp = (p.tp || 0) + 1;
-    const c = { pid, key, send, input: {}, last: s.time, ack: 0, ev: [], me: "", posAt: s.time };
+    const c = { pid, key, send, input: {}, last: s.time, ack: 0, ev: [], me: "", posAt: s.time, room: ROOM };
     conns.set(pid, c);
     send({ t: "welcome", id: pid, world: s.seed, time: s.time, tiles: s.tiles.map((t) => String.fromCharCode(48 + t)).join(""), ground: s.ground, home: s.home, lairs: lairList() });
     return { pid, old };
@@ -65,9 +66,11 @@ function createGame(s) {
     c.input = { left: m.k === -1, right: m.k === 1, warp: m.w === 1, dig: d }; c.last = s.time;
     if (m.tp !== p.tp || p.down) return;   // 瞬間移動の前に送られた、古い位置
     if (![m.x, m.y, m.vx, m.vy].every(Number.isFinite)) return;
-    const gone = Math.min(60, s.time - c.posAt), far = Math.hypot(m.x - p.x, m.y - p.y) > 24 + gone * 10;
+    const way = Math.hypot(m.x - p.x, m.y - p.y);
+    c.room = Math.min(ROOM, c.room + (s.time - c.posAt) * 10); c.posAt = s.time;
+    const far = way > c.room;
     if (far || m.x < 0 || m.y < 0 || m.x > W * TILE - p.w || m.y > H * TILE - p.h || isSolid(get(s.tiles, Math.floor((m.x + 6) / TILE), Math.floor((m.y + 7) / TILE)))) { p.tp++; return; }
-    c.posAt = s.time;
+    c.room -= way;
     p.x = m.x; p.y = m.y; p.vx = Math.max(-8, Math.min(8, m.vx)); p.vy = Math.max(-10, Math.min(10, m.vy)); p.ground = m.g === 1;
     if (m.k === 1 || m.k === -1) p.dir = m.k;
   }

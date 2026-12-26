@@ -2,8 +2,8 @@
 // 自分の移動だけはこのPCで計算してすぐ動かし、位置を送る。敵・地形・持ち物はサーバーが正しい
 (function () {
   "use strict";
-  const SIM = HWSim, build = document.body.dataset.online || "", EASE = 4, SEND = 3;
-  let sock = null, s = null, me = "", key = "", want = null, seq = 0, frame = 0, hooks = null, retry = 0;
+  const SIM = HWSim, build = document.body.dataset.online || "", EASE = 4, EASE_FRIEND = 8, SEND = 3;   // 友達の姿は、届く間隔がゆらいでもカクつかないよう長めに寄せる（敵は、当たる位置とずれないよう短め）
+  let sock = null, s = null, me = "", key = "", want = null, seq = 0, frame = 0, hooks = null, retry = 0, ping = 0;
   try { key = localStorage.getItem("hw.key") || ""; } catch (e) { /* 保存できなくても遊べる */ }
   if (!key) { key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join(""); try { localStorage.setItem("hw.key", key); } catch (e) { /* 同上 */ } }
 
@@ -20,6 +20,7 @@
       const m = JSON.parse(e.data);
       if (m.t === "s") { if (s) snapshot(m); }
       else if (m.t === "welcome") welcome(m);
+      else if (m.t === "p") ping = Math.round(performance.now() - m.c);
       else if (m.t === "bye" && m.reason !== "stop") { ended = true; s = null; hooks.refused(m.reason); }
     };
     ws.onclose = () => { if (ws !== sock || ended) return; s = null; hooks.lost(); retry = setTimeout(open, 2000); };   // 切れたら、つながるまで試す
@@ -88,13 +89,14 @@
     if (!p.down) SIM.walk(s, me, input);
     for (const list of [s.mobs, s.drops, Object.values(s.players)]) for (const e of list) {
       if (e.tx === undefined) continue;
-      e.part = Math.min(1, e.part + 1 / EASE); e.x = e.fx + (e.tx - e.fx) * e.part; e.y = e.fy + (e.ty - e.fy) * e.part;
+      e.part = Math.min(1, e.part + 1 / (list === s.mobs || list === s.drops ? EASE : EASE_FRIEND)); e.x = e.fx + (e.tx - e.fx) * e.part; e.y = e.fy + (e.ty - e.fy) * e.part;
     }
+    if (frame % 120 === 0) send({ t: "p", c: performance.now() });
     if (++frame % SEND === 0) {
       const r = (v) => Math.round(v * 100) / 100;
       send({ t: "i", tp: p.tp, x: r(p.x), y: r(p.y), vx: r(p.vx), vy: r(p.vy), g: p.ground ? 1 : 0, k: (input.right ? 1 : 0) - (input.left ? 1 : 0), w: input.warp ? 1 : 0, d: input.dig ? [input.dig.x, input.dig.y] : 0 });
     }
   }
   const act = (k, a) => send({ t: "a", n: ++seq, k, a });
-  window.HWNet = { on: !!build, join, tick, act, get live() { return !!s && !s.waiting; } };
+  window.HWNet = { on: !!build, join, tick, act, get ping() { return ping; }, get live() { return !!s && !s.waiting; } };
 })();

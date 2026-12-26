@@ -325,6 +325,7 @@
     slots.forEach((b, i) => fillCell(b, i === sel ? "on" : ""));
     showTip();
     if (NET && HWNet.live) {
+      set($("ping"), HWNet.ping ? `応答 ${HWNet.ping}ms` : ""); $("ping").classList.toggle("slow", HWNet.ping > 250);
       const list = Object.entries(s.players).map(([id, q]) => [id === ME ? 0 : 1, q.name || "", LAYERS[layerAt(SIM.tileY(q))].name]).sort((a, b) => a[0] - b[0]), str = JSON.stringify(list);
       if (panel.names !== str) {   // 名前は人が入れた文字なので、必ず文字として入れる（HTMLとして扱わない）
         panel.names = str;
