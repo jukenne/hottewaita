@@ -291,17 +291,27 @@ test("呼び出し：決まった土地でだけ使え、使うと減る。2体�
 });
 test("ボス：その時代の装備で勝てる。核は戦った全員に3こずつ。動きも数字も壊れない", () => {
   for (const kind in SIM.BOSSES) {
-    const { s, won, sec } = fight(kind, 1, 0, 2, 8), d = SIM.BOSSES[kind].drop; assert.ok(won && sec > 25, `${kind} ${sec}`);
+    const { s, won, sec } = fight(kind, 1, 0, 2, 8, true), d = SIM.BOSSES[kind].drop; assert.ok(won && sec > 25, `${kind} ${sec}`);
     for (const id of ["p0", "p1"]) { assert.strictEqual(have(s.players[id], d), 3, kind + id); assert.strictEqual(s.players[id].beat[kind], 1); } assert.strictEqual(s.shots.length, 0);
   }
   const { s, p } = start(3); put(s, p, "saruniki"); p.inv = 1e9; bag(p, { banana: 1 }); wait(s, 20); assert.ok(SIM.use(s, "a", "s9")); const seen = new Set();
   for (let i = 0; i < 4000; i++) { wait(s, 1, { right: i % 400 < 200, left: i % 400 >= 200 }); for (const m of s.mobs) assert.ok(Number.isFinite(m.x + m.y + m.vx) && m.x >= 0 && m.y >= 0 && m.x + m.w <= W * TILE && m.y + m.h <= H * TILE); for (const q of s.shots) assert.ok(Number.isFinite(q.x + q.y)); assert.ok(s.shots.length < 300); const b = s.mobs.find((m) => m.kind === "saruniki"); if (b) seen.add(b.move); }
   assert.ok(seen.size > 3); const t = SIM.load(SIM.save(s)); wait(s, 300); wait(t, 300); assert.strictEqual(SIM.save(s), SIM.save(t));
 });
-test("ボス：だれもいなくなると帰り、呼び出しの道具が戻る。最後のボスは1回だけこらえる", () => {
-  const { s, p } = start(1); put(s, p, "nakamoto"); bag(p, { ticket: 1 }); wait(s, 20); assert.ok(SIM.use(s, "a", "s9")); assert.strictEqual(have(p, "ticket"), 0); SIM.teleport(p, s.home.x * TILE, s.home.y * TILE); p.inv = 1e9; wait(s, 1900); assert.ok(!s.mobs.some((m) => m.kind === "nakamoto")); assert.strictEqual(have(p, "ticket"), 1);
+test("ボス：だれもいなくなると帰り、呼び出しの道具は戻らない。最後のボスは1回だけこらえる", () => {
+  const { s, p } = start(1); put(s, p, "nakamoto"); bag(p, { ticket: 1 }); wait(s, 20); assert.ok(SIM.use(s, "a", "s9")); assert.strictEqual(have(p, "ticket"), 0); SIM.teleport(p, s.home.x * TILE, s.home.y * TILE); p.inv = 1e9; wait(s, 1900); assert.ok(!s.mobs.some((m) => m.kind === "nakamoto")); assert.strictEqual(have(p, "ticket"), 0);
   const q = start(1); put(q.s, q.p, "dorapa"); bag(q.p, { band: 1 }); q.p.inv = 1e9; wait(q.s, 20); SIM.use(q.s, "a", "s9"); const m = q.s.mobs.find((b) => b.kind === "dorapa"); let n = 0;
   for (let i = 0; i < 9000 && q.s.mobs.includes(m); i++) { if (!m.safe) m.hp = 1; SIM.step(q.s, { a: { right: m.x > q.p.x, left: m.x < q.p.x, jump: i % 40 < 20, jumpPressed: i % 40 === 0 } }); n += q.s.events.filter((e) => e.type === "endure").length; } assert.strictEqual(n, 1); assert.strictEqual(q.p.beat.dorapa, 1);
+});
+test("ボス：全員が1回ずつ倒れたら、すぐ消える。呼び出しの道具は戻らない", () => {
+  const boss = (s) => s.mobs.find((m) => m.kind === "nakamoto"), ko = (s, p) => { p.inv = 0; p.hp = 0; p.down = 90; SIM.step(s, {}); };
+  const setup = (n) => { const s = SIM.create(1), ps = Array.from({ length: n }, (_, i) => SIM.join(s, "p" + i)); for (const p of ps) { put(s, p, "nakamoto"); p.inv = 1e9; } bag(ps[0], { ticket: 1 }); wait(s, 20); assert.ok(SIM.use(s, "p0", "s9")); wait(s, 5); return { s, ps }; };
+  const over = (s, wiped) => { const e = s.events.find((x) => x.type === "bossGone"); assert.ok(e && e.wiped === wiped && !boss(s)); assert.strictEqual(s.shots.length, 0); assert.ok(!s.drops.some((d) => d.k === "ticket")); };
+  { const { s, ps } = setup(1); ko(s, ps[0]); over(s, true); assert.strictEqual(have(ps[0], "ticket"), 0); }   // 1人なら、倒れたら終わり
+  { const { s, ps: [a, b] } = setup(2), x = a.x, y = a.y; ko(s, a); assert.ok(boss(s)); wait(s, 100); assert.strictEqual(a.down, 0); SIM.teleport(a, x, y); a.inv = 1e9; wait(s, 5); assert.ok(boss(s)); ko(s, b); over(s, true); assert.strictEqual(have(a, "ticket"), 0); }   // 戻ってきても、負けは負け
+  { const { s, ps: [a, b] } = setup(2); SIM.leave(s, "p1"); ko(s, a); over(s, true); }   // 抜けた人は待たない
+  { const { s, ps: [a, b] } = setup(2); SIM.teleport(b, s.home.x * TILE, s.home.y * TILE); wait(s, 5); ko(s, a); assert.ok(boss(s)); let n = 0; while (boss(s) && n++ < 2000) SIM.step(s, {}); assert.ok(n > 1700 && n < 1900); over(s, false); }   // 離れただけの人は30秒待つ
+  { const { s, ps } = setup(2); ko(s, ps[0]); const t = SIM.load(SIM.save(s)); assert.ok(boss(t)); ko(t, t.players.p1); over(t, true); }   // 途中で保存しても、だれが倒れたかを覚えている
 });
 test("世界のいちばん右下に置いたチェストにも、物を出し入れできる（マスの番号が6けた）", () => {
   const { s, p } = start(1), x = W - 6, y = H - 4, i = idx(x, y); for (let a = x - 3; a <= x + 2; a++) { for (let b = y - 2; b <= y; b++) s.tiles[idx(a, b)] = T.AIR; s.tiles[idx(a, y + 1)] = T.ROCK; }

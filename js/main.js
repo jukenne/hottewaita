@@ -398,7 +398,7 @@
       HWRender.onEvent(e, s.players[e.who] || me(), mine);
       if (e.type === "bossCome") { toast(`${SIM.BOSSES[e.kind].name}　${SIM.BOSSES[e.kind].come}`, 4200); HWSound.play("wave"); }
       if (e.type === "bossDown") { toast(`${SIM.BOSSES[e.kind].name}をたおした！　${SIM.BOSSES[e.kind].down}`, 5200); HWSound.play("craft"); }
-      if (e.type === "bossGone") toast(`${SIM.BOSSES[e.kind].name}は帰っていった…${e.back === ME ? "（呼び出しの道具はもどってきた）" : ""}`, 4200);
+      if (e.type === "bossGone") toast(`${e.wiped ? "全員やられてしまった…　" : ""}${SIM.BOSSES[e.kind].name}は帰っていった。もう一度いどむには、呼び出しの道具を作ろう`, 5200);
       if (e.type === "slam" || e.type === "burst") HWSound.play("boom");
       if (!mine && e.type !== "lair") continue;   // 音と知らせは自分の分だけ
       if (SFX[e.type]) HWSound.play(SFX[e.type]);

@@ -34,7 +34,7 @@
     offlineMax: 480,        // 閉じている間の稼ぎは最大8時間ぶん
     pace: 1,                // 装備と呼び出しの素材の量。1つの時代が長すぎる・短すぎるときは、ここだけ変える
     local: 0.6,             // その土地だけの敵が湧く割合
-    boss: { sight: 40, roam: 30, patience: 1800, share: 0.6, core: 3 },   // 人を見失う距離(マス)／呼んだ場所から離れる距離(マス)／だれもいなくて帰るまで／1人増えるごとの体力の増え方／1人がもらう核の数
+    boss: { sight: 40, roam: 30, patience: 1800, share: 0.6, core: 3 },   // 人を見失う距離(マス)／呼んだ場所から離れる距離(マス)／戦っている人がだれもいなくて帰るまで／1人増えるごとの体力の増え方／1人がもらう核の数
   };
   const MOBS = {
     slime: { name: "ねばスライム", hp: 14, w: 12, h: 10, drop: "neba" },
@@ -773,7 +773,7 @@
   const alive = (s, m, far) => Object.entries(s.players).filter(([, p]) => !p.down && Math.hypot(p.x - m.x - m.w / 2, p.y - m.y - m.h / 2) < far * TILE);
   function callBoss(s, id, kind) {
     const p = s.players[id], def = BOSSES[kind], x = Math.max(TILE, Math.min((W - 1) * TILE - def.w, p.x + 6 - def.w / 2 + p.dir * 130)), m = { id: s.nextId++, kind, lv: Math.min(5, def.era), lair: null, x, y: p.y + p.h - def.h - 90, w: def.w, h: def.h, vx: 0, vy: 0, dir: -p.dir, grow: 90, hurt: 0, angry: 0, spike: 0, wait: 0, ground: false,
-      act: "walk", move: "", t: 0, n: 0, tx: 0, ty: 0, safe: 0, away: 0, by: {}, from: id, hx: x };
+      act: "walk", move: "", t: 0, n: 0, tx: 0, ty: 0, safe: 0, away: 0, by: {}, seen: {}, lost: {}, hx: x };
     m.maxHp = m.hp = Math.round(def.hp * (1 + TUNE.boss.share * Math.max(0, alive(s, m, TUNE.boss.sight).length - 1)));
     s.mobs.push(m);
     s.events.push({ type: "bossCome", kind, x: p.x, y: p.y });
@@ -805,15 +805,21 @@
     const def = BOSSES[m.kind], rage = m.hp < m.maxHp / 2, cx = m.x + m.w / 2, cy = m.y + m.h / 2, list = alive(s, m, TUNE.boss.sight);
     if (m.hurt) m.hurt--;
     if (m.safe) m.safe--;
-    if (!list.length) {   // だれもいなければ帰る。呼び出しアイテムは返す
-      if (++m.away < TUNE.boss.patience) return;
-      m.hp = 0; s.shots = [];
-      const p = s.players[m.from] || s.away[m.from], left = p ? give(p, def.call, 1) : 1;
-      if (left) drop(s, def.call, 1, cx, cy);
-      s.events.push({ type: "bossGone", kind: m.kind, x: cx, y: cy, back: m.from });
-      return;
+    // 1回でも倒れた人は、この戦いでは負け（戻ってきて手伝うことはできる）。負けていない人が残っていなければ、ボスは消える。呼び出しの道具は返さない
+    const seen = m.seen || (m.seen = {}), lost = m.lost || (m.lost = {});
+    for (const [id, p] of Object.entries(s.players)) if (p.down && Math.hypot(p.x - cx, p.y - cy) < TUNE.boss.sight * TILE) lost[id] = 1;
+    const still = list.filter(([id]) => !lost[id]);
+    for (const [id] of still) seen[id] = 1;
+    if (still.length) m.away = 0;
+    else {
+      const wiped = Object.keys(lost).length > 0 && !Object.keys(seen).some((id) => s.players[id] && !lost[id]);
+      if (wiped || ++m.away >= TUNE.boss.patience) {   // 全員負けたらすぐ。その場を離れただけの人がいれば、しばらく待つ
+        m.hp = 0; s.shots = [];
+        s.events.push({ type: "bossGone", kind: m.kind, x: cx, y: cy, wiped });
+        return;
+      }
     }
-    m.away = 0;
+    if (!list.length) return;
     const p = list.map(([, q]) => q).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy))[0], px = p.x + p.w / 2, py = p.y + p.h / 2;
     const stand = (x) => (def.fly ? py - 75 : floorAt(s, x, p.y + p.h) - m.h), ease = (y, v) => { m.y += Math.max(-v, Math.min(v, (y - m.y) * 0.15)); };
     if (m.grow) { m.grow--; ease(stand(cx), 6); return; }
