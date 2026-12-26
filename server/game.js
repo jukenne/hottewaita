@@ -7,7 +7,8 @@ const { TILE, W, H, idx, blocksPeople, get } = WD;
 const SEND_EVERY = 3;                          // 3/60秒ごと＝1秒に20回配る
 const VIEW = { x: 27 * TILE, y: 18 * TILE };   // この範囲の敵・落とし物・出来事だけを配る（画面は 40×22 マス）
 const MAX_ONLINE = 10, MAX_PEOPLE = 40, IDLE = 90;
-const PRIVATE = new Set(["found", "unlock", "wave", "waveEnd", "coreUp", "craft", "tooHard", "wake", "full", "pick", "equip", "notEmpty"]);   // 本人だけに見せる知らせ
+const PRIVATE = new Set(["found", "unlock", "wave", "waveEnd", "coreUp", "craft", "tooHard", "wake", "full", "pick", "equip", "notEmpty", "prize"]);   // 本人だけに見せる知らせ
+const NEWS = new Set(["bossCome", "bossDown", "bossGone"]);   // どこにいても、全員にとどく知らせ
 const GUESSED = new Set(["move", "quick", "takeAll", "equip", "stash"]);   // 画面側が先に動かしておく操作（知らせも画面側で出ている）
 const ROOM = 600;   // 動いてよい距離のたくわえ（ドット）。時間でたまり、動いた分だけ減る。通信が一瞬止まって、位置がまとめて届いても押し戻さない
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -107,7 +108,7 @@ function createGame(s) {
       const x = e.x === undefined ? src && src.x : tile ? e.x * TILE : e.x, y = e.y === undefined ? src && src.y : tile ? e.y * TILE : e.y;
       for (const c of conns.values()) {
         const p = s.players[c.pid];
-        if (PRIVATE.has(e.type) ? e.who !== c.pid : e.who !== c.pid && e.owner !== c.pid && !(Math.abs(x - p.x) < VIEW.x && Math.abs(y - p.y) < VIEW.y)) continue;
+        if (!NEWS.has(e.type) && (PRIVATE.has(e.type) ? e.who !== c.pid : e.who !== c.pid && e.owner !== c.pid && !(Math.abs(x - p.x) < VIEW.x && Math.abs(y - p.y) < VIEW.y))) continue;
         if (c.ev.length < 200) c.ev.push(e);
       }
     }
@@ -129,12 +130,13 @@ function createGame(s) {
     lairs = key;
     const people = Object.entries(s.players).map(([id, p]) => [id, p.name, r1(p.x), r1(p.y), p.dir, r1(p.vx), p.ground ? 1 : 0, p.down, p.inv, p.swing, p.dig ? [p.dig.x, p.dig.y, p.dig.n, p.dig.need] : 0, p.gear, p.wave ? 1 : 0]);
     for (const c of conns.values()) {
-      const p = s.players[c.pid], l = s.lairs[c.pid], sees = (b) => Math.abs(b.x - p.x) < VIEW.x && Math.abs(b.y - p.y) < VIEW.y;
+      const p = s.players[c.pid], l = s.lairs[c.pid], sees = (b) => Math.abs(b.x - p.x) < VIEW.x + (b.act ? 160 : 0) && Math.abs(b.y - p.y) < VIEW.y;
       const msg = {
         t: "s", time: s.time, tp: p.tp, at: [r1(p.x), r1(p.y)],
         me: { hp: p.hp, inv: p.inv, down: p.down, gauge: p.gauge, wave: p.wave, kills: p.kills, warp: p.warp, swing: p.swing, dig: p.dig, deepest: p.deepest },
         ps: people,
-        ms: s.mobs.filter(sees).map((m) => [m.id, m.kind, m.lv, r1(m.x), r1(m.y), m.dir, r1(m.vx), m.hp, m.maxHp, m.grow, m.hurt, m.ground ? 1 : 0]),
+        ms: s.mobs.filter(sees).map((m) => [m.id, m.kind, m.lv, r1(m.x), r1(m.y), m.dir, r1(m.vx), m.hp, m.maxHp, m.grow, m.hurt, m.ground ? 1 : 0, ...(m.act ? [m.act, m.move, Math.round(m.tx), Math.round(m.ty), m.safe] : [])]),
+        ss: s.shots.filter(sees).map((q) => [q.id, q.k, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.wait]),
         ds: s.drops.filter(sees).map((d) => [d.id, d.k, d.n, r1(d.x), r1(d.y), d.ground ? 1 : 0, d.t > SIM.TUNE.drop.life - 600 ? d.t : 0]),
       };
       if (tiles.length) msg.tl = tiles;
@@ -142,7 +144,7 @@ function createGame(s) {
       if (c.ev.length) { msg.ev = c.ev; c.ev = []; }
       // 持ち物などは、変わったときだけ
       if (!c.rate || s.time - c.rateAt > 120) { c.rate = l ? SIM.income(s, c.pid) : null; c.rateAt = s.time; }
-      const own = { ack: c.ack, slots: p.slots, gear: p.gear, found: p.found, did: p.did, unlocked: p.unlocked, collected: p.collected, waves: p.waves, chest: l ? l.chest : null, rate: l ? c.rate : null, box: SIM.boxNear(s, c.pid, c.box) ? { i: c.box, slots: s.chests[c.box] } : null };
+      const own = { ack: c.ack, slots: p.slots, gear: p.gear, found: p.found, did: p.did, beat: p.beat, unlocked: p.unlocked, collected: p.collected, waves: p.waves, chest: l ? l.chest : null, rate: l ? c.rate : null, box: SIM.boxNear(s, c.pid, c.box) ? { i: c.box, slots: s.chests[c.box] } : null };
       const str = JSON.stringify(own);
       if (str !== c.me) { c.me = str; msg.own = own; }
       c.send(msg);

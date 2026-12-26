@@ -76,6 +76,10 @@ h1 { font-size: 64px; font-weight: normal; line-height: 1.2; } .dig { color: #e0
 #chestBox { padding-left: 6px; margin-left: -6px; padding-right: 6px; margin-right: -6px; }
 #chestBox.wood { box-shadow: 0 0 0 2px var(--gold); } #chestBox.wood h3 { color: var(--gold); }
 #tabs { display: flex; gap: 4px; margin: 6px 0 2px; } #tabs button { flex: 1; padding: 2px 0; background: #1f1624; border-color: var(--line); } #tabs button.on { background: #6d5188; border-color: var(--gold); color: var(--gold); } #tabs button.ready:not(.on) { border-color: var(--green); color: var(--green); }
+#map { cursor: pointer; } #danger { margin: 0 0 4px; font-size: 13px; color: #ffb27d; }
+#era { display: flex; gap: 3px; margin-bottom: 8px; } #era b { flex: 1; text-align: center; font-size: 12px; font-weight: normal; padding: 2px 0; background: #1f1624; color: #6d5d78; border-bottom: 2px solid var(--line); } #era b.past { color: #b8a8c4; } #era b.on { background: #4a3658; border-color: var(--gold); }
+#mapWindow { position: absolute; inset: 0; margin: auto; width: 94%; height: fit-content; padding: 10px 14px; background: #1a1220f2; border: 2px solid var(--gold); z-index: 5; cursor: pointer; } #mapWindow[hidden] { display: none; }
+#mapWindow canvas { width: 100%; image-rendering: pixelated; display: block; } #mapWindow p { margin: 6px 0 0; font-size: 13px; } #mapWindow i { display: inline-block; width: 9px; height: 9px; margin: 0 4px 0 12px; } i.you { background: #ff5a4d; } i.friend { background: #6fd0ff; } i.room { background: #c08bff; } i.bed { background: #ffd257; } i.foe { background: #ff9a3c; }
 /* みんなで遊ぶとき */
 #join { display: grid; gap: 8px; justify-items: center; } #join label { display: grid; grid-template-columns: 64px 200px; align-items: center; text-align: right; gap: 10px; } #join p { color: var(--dim); }
 #join input { font: inherit; color: var(--ink); background: #17101b; border: 2px solid #8267a0; padding: 6px 10px; user-select: text; } #join input:focus-visible { outline: 2px solid var(--gold); }

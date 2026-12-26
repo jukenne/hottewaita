@@ -28,7 +28,7 @@
 
   function welcome(m) {
     me = m.id; seq = 0;
-    s = { world: m.world, seed: m.world, time: m.time, tiles: [...m.tiles].map((c) => c.charCodeAt(0) - 48), ground: m.ground, home: m.home, players: {}, away: {}, lairs: {}, mobs: [], drops: [], regrow: [], chests: {}, bombs: [], nextId: 1e9, events: [] };
+    s = { world: m.world, seed: m.world, time: m.time, tiles: [...m.tiles].map((c) => c.charCodeAt(0) - 48), ground: m.ground, home: m.home, players: {}, away: {}, lairs: {}, mobs: [], drops: [], regrow: [], chests: {}, bombs: [], shots: [], nextId: 1e9, events: [] };
     SIM.join(s, me).tp = -1;   // 最初の1通で、必ずサーバーの位置に合わせる
     setLairs(m.lairs);
     s.waiting = true;
@@ -65,13 +65,14 @@
       aim(q, x, y);
     }
     for (const id in s.players) if (!here.has(id)) delete s.players[id];
-    s.mobs = merge(s.mobs, m.ms, ([id, kind, lv, x, y, dir, vx, hp, maxHp, grow, hurt, ground]) => ({ id, kind, lv, x, y, dir, vx, hp, maxHp, grow, hurt, ground, w: kinds[kind].w, h: kinds[kind].h }));
+    s.mobs = merge(s.mobs, m.ms, ([id, kind, lv, x, y, dir, vx, hp, maxHp, grow, hurt, ground, act, move, tx, ty, safe]) => ({ ...(act && { act, move, mx: tx, my: ty, safe }), id, kind, lv, x, y, dir, vx, hp, maxHp, grow, hurt, ground, w: kinds[kind].w, h: kinds[kind].h }));
+    s.shots = merge(s.shots, m.ss, ([id, k, x, y, vx, vy, wait]) => ({ id, k, x, y, vx, vy, wait }));
     s.drops = merge(s.drops, m.ds, ([id, k, n, x, y, ground, t]) => ({ id, k, n, x, y, ground, t, w: 8, h: 8 }));
     // 持ち物：自分の操作がまだ全部とどいていない間の返事は古いので、使わない（置いた物が一瞬もどって見えるのを防ぐ）
     if (m.own && m.own.ack >= seq) {
-      const { slots, gear, found, did, unlocked, collected, waves, chest, rate, box } = m.own;
+      const { slots, gear, found, did, beat, unlocked, collected, waves, chest, rate, box } = m.own;
       s.chests = box ? { [box.i]: box.slots } : {};
-      Object.assign(p, { slots, gear, found, did, unlocked, collected, waves });
+      Object.assign(p, { slots, gear, found, did, beat, unlocked, collected, waves });
       if (s.lairs[me]) { if (chest) s.lairs[me].chest = chest; s.lairs[me].rate = rate; }
     }
     for (const e of m.ev || []) {
@@ -88,9 +89,9 @@
     const p = s.players[me];
     s.time++;
     if (!p.down) SIM.walk(s, me, input);
-    for (const list of [s.mobs, s.drops, Object.values(s.players)]) for (const e of list) {
+    for (const list of [s.mobs, s.drops, s.shots, Object.values(s.players)]) for (const e of list) {
       if (e.tx === undefined) continue;
-      e.part = Math.min(1, e.part + 1 / (list === s.mobs || list === s.drops ? EASE : EASE_FRIEND)); e.x = e.fx + (e.tx - e.fx) * e.part; e.y = e.fy + (e.ty - e.fy) * e.part;
+      e.part = Math.min(1, e.part + 1 / (list === s.mobs || list === s.drops || list === s.shots ? EASE : EASE_FRIEND)); e.x = e.fx + (e.tx - e.fx) * e.part; e.y = e.fy + (e.ty - e.fy) * e.part;
     }
     if (frame % 120 === 0) send({ t: "p", c: performance.now() });
     if (++frame % SEND === 0) {

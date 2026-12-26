@@ -50,6 +50,22 @@
     flower: [2, "......pp", ".....pppp.pp", "....ppyyppyyp", ".....pppp.pp", "......pp..G", ".......G.GG", "....gg.GGG", ".....ggGG.gg", ".......Ggg", "....oooooooo", "....ooooooorr", ".....ooooor", ".....oooorr", "......rrrr"],
     charm: [1, "......hhhh", ".....h....h", "....h......h", "....h......h", ".....h....h", "......hhhh", "......3223", ".....311223", "....31122223", "....31222223", "....32222233", ".....322233", "......3333"],
   });
+  Object.assign(ART, {
+    thorn: [2, "...........1", "..........12", ".........112", "........1122", ".......11223", "......112233", ".....1122233", "....11222333", "...112223333", "..1122233333", "..1222333333", "...333333333"],
+    flame: [1, ".......3", "......33", "......323..3", "...3.3223.33", "...333223323", "...322222223", "..3322122223", "..3221112223", "..3211w11223", "..3211ww1223", "..32211w1223", "...32211223", "....3222233", ".....33333"],
+    eggplant: [1, ".........GG", "........GG", "......GGGGG", ".....GGgGGGG", ".....G22G22G", "....11222222", "...112222222", "...112222223", "..1122222223", "..1122222223", "..1222222233", "..222222223", "...3222233", "....33333"],
+    orb: [2, ".....222222", "...2211111222", "..221111112223", "..211ww1112223", ".2211w111122233", ".2111111112223 3", ".2111111122223 3", ".2221111222223 3", "..22222222223 3", "..32222222233", "...3322223 33", ".....333333"],
+    ticket: [4, ".wwwwwwwwwwwwww", ".wrrrrrrrrrrrrw", ".wrwwwwwwwwwwrw", "..rwkkwkkkwkkr", "..rwwwwwwwwwwr", ".wrwkkkkwkkwwrw", ".wrwwwwwwwwwwrw", ".wrrrrrrrrrrrrw", ".wwwwwwwwwwwwww"],
+    firework: [1, "..........yy", ".........h.oy", ".........h", "........hh", ".....rrrrrr", "....rrwrrrrrr", "...rwwrryyrrrr", "...rwrryrryrrR", "...yyyyrryyyyy", "...oooyrryoooo", "...rrrryyrrrRR", "....rrrrrrrRR", ".....rrrrRRR", "......RRRR"],
+    pad: [4, "...ss......ss", "..SkkkkkkkkkkS", ".SkkkkkkkkkkkkS", ".SkkwkkkkkkrkkS", ".SkwwwkkkkykGkS", ".SkkwkkSSkkCkkS", ".SkkkkkkkkkkkkS", ".SkkkSSSSSSkkkS", ".SkkS......SkkS", "..SS........SS"],
+    letter: [4, ".wwwwwwwwwwwwww", ".wtwwwwwwwwwwtw", ".wwtwwwwwwwwtww", ".wwwttwwwwttwww", ".wwwwwtrrtwwwww", ".wwwwwwrrwwwwww", ".wwwwtwwwwtwwww", ".wwttwwwwwwttww", ".wtwwwwwwwwwwtw", ".tttttttttttttt"],
+    banana: [2, "............hh", "...........hh", "...........yy", "..........wyy", ".........wyyo", "........wyyyo", ".......wyyyyo", "......wyyyyo", "...wwwyyyyyo", ".hwyyyyyyyo", ".hyyyyyyoo", "..ooooooo"],
+    band: [2, "....ssssssss", "...srrrrrrrrs", "..srr......rrs", "..srr......rrs", "..srrssssssrrs", "..ssrpppppprss", "..srrpwwpp rrs", "..srrppppp rrs", "..ssssssssssss", "...srrrrrrrrs", "....ssssssss"],
+    glasses: [5, ".kkkkkk..kkkkkk", ".kqqqck..kqqqck", "kkqwccck kqwcckk", ".kqcccKkkkqccck", ".kccccK..kcccck", ".kkkkkk..kkkkkk"],
+    handheld: [4, ".SSSSSSSSSSSSSS", ".SrkkkkkkkkkkCS", ".Srkgggggggg kCS", ".SrkgwggggggkCS", ".SrkggggggggkCS", ".SrkGGGGGGGGkCS", ".SrkkkkkkkkkkCS", ".SSSSSSSSSSSSSS"],
+    scarf: [3, "...pppppppp", "..pwpppppppp", ".ppppppppppRp", ".pppRRRRRRppp", "..ppppppppppp", "...ppppppppp", "........pppR", "........pwpR", ".......pppR", ".......pppR", "......p.pp.p"],
+  });
+  for (const k in ART) for (let i = 1; i < ART[k].length; i++) ART[k][i] = ART[k][i].replace(/ /g, ".").slice(0, 16);
   for (const a of Object.values(ART)) for (let i = 1; i < a.length; i++) a[i] = a[i].padEnd(16, ".");
   // 1マスを埋めるブロックの模様。世界に置いた絵とアイテムの絵の両方に使う。r(色, x, y, 幅, 高さ)
   const boards = (a, b, c) => (r) => { r(a, 0, 0, 16, 16); for (let y = 0; y < 16; y += 4) { r(b, 0, y, 16, 1); r(c, 0, y + 3, 16, 1); r(c, y % 8 ? 4 : 11, y, 1, 4); } };
@@ -70,6 +86,10 @@
     w0: ["shovel", METAL[0]], w1a: ["sword", METAL[1]], w1b: ["spear", METAL[1]], w2a: ["sword", METAL[2]], w2b: ["hammer", METAL[2]], w3a: ["dual", METAL[3]], w3b: ["scythe", METAL[3]],
     a0: ["armor", CLOTH], b0: ["boots", CLOTH], p0: ["pick", METAL[0]],
   };
+  Object.assign(LOOK, { toge: ["thorn", ["#fff0c0", "#d9a85c", "#8a5c34"]], koori: ["crystal", ["#ffffff", "#a8e0f8", "#4f8fc4"]], honoo: ["flame", ["#fff0a0", "#ff9a3c", "#c9402f"]], nasu: ["eggplant", ["#b89af8", "#6a3fb0", "#40246e"]],
+    kara: ["orb", ["#ffb45a", "#e2552c", "#8a2a20"]], tane: ["orb", ["#fff0a0", "#ffb52e", "#c9402f"]], ikari: ["orb", ["#ff9a8a", "#d62f3c", "#6e1830"]], megane: ["glasses"], gameki: ["handheld"], hanabi: ["firework"],
+    m4b: ["charm", ["#ffffff", "#7fa8f0", "#34488c"]], m4c: ["charm", ["#fff0a0", "#f0a02c", "#94401c"]], m4d: ["charm", ["#e0c8ff", "#8a4fd6", "#40246e"]] });
+  for (const k of ["megane", "gameki", "hanabi"]) LOOK[k][1] = METAL[0];
   Object.assign(LOOK, { iron: ["nugget", IRON], hoshi: ["star", METAL[4]], hane: ["feather", HANE], w2c: ["spear", IRON], w4a: ["sword", METAL[4]], w4b: ["hammer", METAL[4]],
     m0: ["charm", ["#c9b9a0", "#94836c", "#5f5242"]], m1a: ["charm", ["#ffb0a8", "#e2574c", "#7c2a2a"]], m2a: ["charm", ["#ddffff", "#69cfe6", "#2c7596"]], m2b: ["charm", METAL[2]], m3a: ["charm", HANE], m3b: ["charm", ["#ffd2a0", "#f08a3c", "#94401c"]], m4a: ["charm", METAL[4]] });
   for (const i of [1, 2, 3, 4]) { LOOK["p" + i] = ["pick", METAL[i]]; LOOK["a" + i] = ["armor", METAL[i]]; LOOK["b" + i] = ["boots", METAL[i]]; }

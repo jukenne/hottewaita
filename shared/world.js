@@ -1,7 +1,7 @@
 // 世界（地形）と「放置部屋の見立て」。画面には一切触らない：ブラウザ・サーバー・テストで同じものを使う
 (function (root) {
   "use strict";
-  const TILE = 16, W = 160, H = 96, SKY = 14;   // SKY より上はずっと空
+  const TILE = 16, W = 960, H = 240, SKY = 22;   // SKY より上はずっと空
   // SOIL〜BED と鉱石（COPPER 銅・IRON 鉄・ORE ひかり石・YAMI やみ水晶・HOSHI ほしのかけら）、建築ブロック（PLANK〜LAMP）は壁。DOOR は敵にだけ壁。
   // PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）・BENCH（作業台）はすり抜ける
   const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8, COPPER: 9, YAMI: 10, BENCH: 11,
@@ -9,13 +9,25 @@
     TORCH: 26, LANTERN: 27, CHEST: 28, ICHEST: 29, COT: 30, TABLE: 31, CHAIR: 32, FLOWER: 33, BOMB: 34 };
   const SOLID = new Uint8Array(64);
   for (const k of ["SOIL", "ROCK", "BED", "ORE", "COPPER", "YAMI", "IRON", "HOSHI", "PLANK", "BRICK", "CLAY", "GLASS", "KAWARA", "LAMP", "DOOR"]) SOLID[T[k]] = 1;
+  // 横の土地（バイオーム）。to はその土地の右はし。danger の分だけ、同じ深さでも敵のレベルが上がる。mobs はその土地だけの敵
+  const BIOMES = [
+    { name: "草原", danger: 0, mobs: {} },
+    { name: "かわきの砂漠", danger: 1, mobs: { saboten: 0.6, sasori: 0.4 } },
+    { name: "しずかな雪原", danger: 1, mobs: { yukidama: 0.55, tsurara: 0.45 } },
+    { name: "火の山", danger: 2, mobs: { magma: 0.6, hinotama: 0.4 } },
+    { name: "ナス畑", danger: 2, mobs: { tobinasu: 0.6, obake: 0.4 } },
+  ];
+  const ZONES = [{ to: 170, b: 3 }, { to: 330, b: 1 }, { to: 630, b: 0 }, { to: 790, b: 2 }, { to: W, b: 4 }];   // 左から順に
+  // 境目は深さで少しゆれる（まっすぐな線だと作り物に見えるため）
+  const biomeAt = (x, y = 0) => { const q = x + Math.round(Math.sin(y / 7) * 2 + Math.sin(y / 19) * 4); return ZONES.find((z) => q < z.to || z.to === W).b; };
   // 深さの層。top はその層が始まる行。hard は土や岩の硬さの倍率。mobs は自然に湧く敵の割合
   const LAYERS = [
     { name: "地上と浅い土", top: 0, lv: 1, hard: 1, mobs: { slime: 1 } },
-    { name: "しめった洞窟", top: 40, lv: 2, hard: 1.8, mobs: { slime: 0.45, jelly: 0.35, roller: 0.2 } },
-    { name: "ふかい闇", top: 68, lv: 3, hard: 3, mobs: { slime: 0.2, jelly: 0.3, roller: 0.28, bat: 0.22 } },
+    { name: "しめった洞窟", top: 92, lv: 2, hard: 1.8, mobs: { slime: 0.45, jelly: 0.35, roller: 0.2 } },
+    { name: "ふかい闇", top: 160, lv: 3, hard: 3, mobs: { slime: 0.2, jelly: 0.3, roller: 0.28, bat: 0.22 } },
   ];
   const layerAt = (y) => (y >= LAYERS[2].top ? 2 : y >= LAYERS[1].top ? 1 : 0);
+  const lvAt = (x, y) => LAYERS[layerAt(y)].lv + BIOMES[biomeAt(x, y)].danger;   // その場所の敵のレベル（1〜5）
   // 湧き石のレベルごとの届く範囲（中心から何マスか）
   const CORE_RANGE = [null, { x: 9, y: 5 }, { x: 12, y: 7 }, { x: 16, y: 9 }];
   const MIN_FLOOR = 4;   // 同じ高さに立てる床がこれだけあれば「1段」と数える
@@ -55,11 +67,11 @@
     return list;
   }
 
-  const STAR_TOP = 84;   // ほしのかけらが出る、いちばん深いところ
+  const STAR_TOP = 208;   // ほしのかけらが出る、いちばん深いところ
   // 鉱石：層ごとに採れる物がちがう。2〜4こかたまりで、洞窟の壁ぎわに多い
   function addVein(tiles, ground, R, tile, count, top, bottom, ok) {
     let left = count;
-    for (let n = 0; n < 60000 && left > 0; n++) {
+    for (let n = 0; n < 600000 && left > 0; n++) {
       let x = 1 + Math.floor(R() * (W - 2)), y = top + Math.floor(R() * (bottom - top));
       const soil = (a, b) => b >= top && b < bottom && b > ground[a] + 2 && (get(tiles, a, b) === T.SOIL || get(tiles, a, b) === T.ROCK) && (!ok || ok(a, b));
       if (!soil(x, y)) continue;
@@ -71,34 +83,22 @@
       }
     }
   }
-  // あとから足した鉱石と木。前の版の世界にも、いまの地形を見て足せる。ok(x, y) が false のマスには鉱石を置かない
-  function enrich(tiles, ground, home, R, ok) {
-    addVein(tiles, ground, R, T.IRON, 130, SKY + 18, LAYERS[2].top, ok);
-    addVein(tiles, ground, R, T.HOSHI, 64, STAR_TOP, H - 1, ok);
-    const trees = [];
-    for (let x = 3; x < W - 3; x++) {
-      if (Math.abs(x - home.x) < 5 || (x > home.x + 5 && x < home.x + 31) || R() > 0.45) continue;
-      const tree = { x, y: ground[x] - 1, h: 3 + Math.floor(R() * 3) };
-      if (plant(tiles, tree)) { trees.push(tree); x += 4; }
-    }
-    return trees;
-  }
-
   function generate(seed) {
     const r = { seed }, R = () => rng(r);
     let tiles = new Array(W * H).fill(T.AIR);
-    // 地面の起伏。出発点のまわりは平ら
-    const home = { x: W / 2, y: 0 }, ground = [], a = R() * 9, b = R() * 9;
+    // 地面の起伏。出発点のまわりは平ら。土地ごとにちがう：砂漠はなだらかな砂丘、雪原は大きな丘、火の山は高い山
+    const home = { x: W / 2, y: 0 }, ground = [], a = R() * 9, b = R() * 9, WAVE = [2, 2.5, 4, 3, 1.5];
+    let wave = 2;
     for (let x = 0; x < W; x++) {
       const flat = Math.min(1, Math.max(0, (Math.abs(x - home.x) - 6) / 12));
-      ground.push(Math.round(SKY + 4 + flat * (Math.sin(x / 9 + a) * 2 + Math.sin(x / 23 + b) * 2)));
+      wave += (WAVE[biomeAt(x)] - wave) * 0.05;   // 境目に崖ができないよう、少しずつ変える
+      ground.push(Math.round(SKY + 12 + flat * (Math.sin(x / 9 + a) * wave + Math.sin(x / 23 + b) * wave * 0.7) - 7 * Math.exp(-(((x - 85) / 35) ** 2))));
     }
     home.y = ground[home.x] - 1;
     // 洞窟：ばらばらの穴を、まわりにならして丸くつなげる
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       if (y < ground[x]) continue;
-      const deep = y - ground[x];
-      tiles[idx(x, y)] = deep > 7 && R() < 0.455 ? T.AIR : T.SOIL;
+      tiles[idx(x, y)] = y - ground[x] > 7 && R() < 0.455 ? T.AIR : T.SOIL;
     }
     for (let n = 0; n < 4; n++) {
       const next = tiles.slice();
@@ -111,24 +111,30 @@
       tiles = next;
     }
     // 岩のかたまり。深いほど多い
-    for (let i = 0; i < 150; i++) {
-      const cx = Math.floor(R() * W), cy = SKY + 12 + Math.floor(Math.sqrt(R()) * (H - SKY - 12)), size = 1 + R() * 2.6;
+    for (let i = 0; i < 2200; i++) {
+      const cx = Math.floor(R() * W), cy = SKY + 20 + Math.floor(Math.sqrt(R()) * (H - SKY - 20)), size = 1 + R() * 2.6;
       for (let y = Math.max(0, cy - 4); y < Math.min(H, cy + 5); y++) for (let x = Math.max(0, cx - 4); x < Math.min(W, cx + 5); x++) {
         if (Math.hypot(x - cx, y - cy) < size && tiles[idx(x, y)] === T.SOIL) tiles[idx(x, y)] = T.ROCK;
       }
     }
-    // 入口：出発点の右から、最初の洞窟まで下り坂を掘っておく（どこへ行けばいいか見て分かるように）
-    for (let i = 0; i < 22; i++) {
-      const x = home.x + 7 + i, y = ground[home.x] + Math.floor(i * 0.75) - 1;
-      for (let k = -2; k <= 1; k++) if (inside(x, y + k)) tiles[idx(x, y + k)] = T.AIR;
-    }
-    const vein = (...a) => addVein(tiles, ground, R, ...a);
-    vein(T.COPPER, 110, SKY + 6, LAYERS[1].top);
-    vein(T.ORE, 110, LAYERS[1].top + 2, H - 1);
-    vein(T.YAMI, 80, LAYERS[2].top + 2, H - 1);
+    // 入口：地上から最初の洞窟まで、下り坂を掘っておく（どこへ行けばいいか見て分かるように）。どの土地にもある
+    const ramp = (x0, dir) => { for (let i = 0; i < 30; i++) { const x = x0 + dir * i, y = ground[x0] + Math.floor(i * 0.75) - 1; for (let k = -2; k <= 1; k++) if (inside(x, y + k)) tiles[idx(x, y + k)] = T.AIR; } };
+    ramp(home.x + 7, 1);
+    for (const [x, dir] of [[390, -1], [575, 1], [280, 1], [215, -1], [120, 1], [45, 1], [680, -1], [740, 1], [840, 1], [910, -1]]) ramp(x, dir);
+    const vein = (...q) => addVein(tiles, ground, R, ...q);
+    vein(T.COPPER, 820, SKY + 14, LAYERS[1].top);
+    vein(T.IRON, 1050, 62, LAYERS[2].top);
+    vein(T.ORE, 980, LAYERS[1].top + 2, H - 1);
+    vein(T.YAMI, 840, LAYERS[2].top + 2, H - 1);
+    vein(T.HOSHI, 520, STAR_TOP, H - 1);
     // 自然の水ごけ
     for (let y = LAYERS[1].top; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (tiles[idx(x, y)] === T.AIR && standable(tiles, x, y) && R() < 0.06) tiles[idx(x, y)] = T.MOSS;
-    const trees = enrich(tiles, ground, home, R);   // 必ず最後に（途中に入れると、同じ種でも地形が変わる）
+    const trees = [], WOODS = [0.45, 0.1, 0.5, 0.12, 0.35];
+    for (let x = 3; x < W - 3; x++) {
+      if (Math.abs(x - home.x) < 5 || (x > home.x + 5 && x < home.x + 31) || R() > WOODS[biomeAt(x)]) continue;
+      const tree = { x, y: ground[x] - 1, h: 3 + Math.floor(R() * 3) };
+      if (plant(tiles, tree)) { trees.push(tree); x += 4; }
+    }
     for (let y = 0; y < H; y++) { tiles[idx(0, y)] = T.BED; tiles[idx(W - 1, y)] = T.BED; }
     for (let x = 0; x < W; x++) tiles[idx(x, H - 1)] = T.BED;
     return { tiles, ground, home, trees };
@@ -164,7 +170,7 @@
     };
   }
 
-  const api = { TILE, W, H, SKY, T, LAYERS, CORE_RANGE, layerAt, rng, idx, inside, get, isSolid, blocksPeople, isWall, standable, treeTiles, plant, enrich, generate, analyze };
+  const api = { TILE, W, H, SKY, T, LAYERS, BIOMES, ZONES, STAR_TOP, CORE_RANGE, layerAt, biomeAt, lvAt, rng, idx, inside, get, isSolid, blocksPeople, isWall, standable, treeTiles, plant, generate, analyze };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWWorld = api;
 })(typeof window !== "undefined" ? window : globalThis);

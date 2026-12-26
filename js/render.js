@@ -1,7 +1,7 @@
 // 世界のうち、カメラに映る 40x22 マスを描く。論理サイズ 640x352 を2倍のキャンバスに描く（数字の文字をくっきりさせるため）
 (function () {
   "use strict";
-  const { TILE, W, H, T, LAYERS, CORE_RANGE, layerAt, get, isSolid, isWall } = HWWorld, SCALE = 2, VW = 40 * TILE, VH = 22 * TILE;
+  const { TILE, W, H, T, LAYERS, CORE_RANGE, BIOMES, ZONES, layerAt, biomeAt, get, isSolid, isWall } = HWWorld, SCALE = 2, VW = 40 * TILE, VH = 22 * TILE;
   const canvas = document.getElementById("game"), g = canvas.getContext("2d");
   canvas.width = VW * SCALE; canvas.height = VH * SCALE;
   const cam = { x: 0, y: 0, ready: false };
@@ -15,6 +15,25 @@
   const GEM = { [T.COPPER]: ["#b5562b", "#f0935a", "#ffd2ae"], [T.ORE]: ["#f2b938", "#ffe98a", "#fffbe0"], [T.YAMI]: ["#6a2fd6", "#b48aff", "#efe2ff"], [T.IRON]: ["#7b879e", "#c5cede", "#f4f7ff"], [T.HOSHI]: ["#2f9fb0", "#9ff5ea", "#ffffff"] };
   const TIER = ["#ffe9a8", "#ffb27d", "#fff6b0", "#c79bff", "#b8fff5"];   // 武器の段階ごとの、振ったときの色
   const BACK = [["#33253a", "#3b2c43"], ["#1f2f36", "#263a41"], ["#231733", "#2b1d3f"]];
+
+  // 土地ごとの色：層の色に、その土地の色を混ぜる（深いほど薄く混ぜ、層のちがいも残す）
+  const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), mix = (a, b, k) => { const p = hex(a), q = hex(b); return "#" + p.map((v, i) => Math.round(v + (q[i] - v) * k).toString(16).padStart(2, "0")).join(""); };
+  const LAND = [   // tint 混ぜる色と濃さ、grass 地表、sky 空、leaf 葉（暗・中・明）
+    { tint: null, grass: "#7cc05a", sky: ["#4b6cb7", "#f0b48a"], leaf: ["#3f7d3a", "#5fa53f", "#79c152"] },
+    { tint: "#dcb264", k: 0.62, grass: "#f2d690", sky: ["#5a9bd0", "#ffe0a0"], leaf: ["#6f7d3a", "#94a53f", "#b8c152"] },
+    { tint: "#a9cdf0", k: 0.85, grass: "#ffffff", sky: ["#5a78b0", "#dcecf8"], leaf: ["#a8c4d8", "#dcecf8", "#ffffff"] },
+    { tint: "#7a2a22", k: 0.6, grass: "#6e5a5a", sky: ["#3a1c30", "#e8683c"], leaf: ["#4a3a3a", "#6e4c44", "#a8503c"] },
+    { tint: "#5a4a8c", k: 0.5, grass: "#4fa86a", sky: ["#33306e", "#c79af0"], leaf: ["#4a2f86", "#6a47b0", "#8f68d6"] },
+  ];
+  const dye = (table) => LAND.map((b) => table.map((row, l) => (b.tint ? row.map((c, i) => mix(c, mix(b.tint, i === 2 ? "#000000" : "#ffffff", [0, 0.12, 0.3, 0.35][i] || 0), b.k * [1, 0.75, 0.6][l])) : row)));
+  const SOILS = dye(SOIL), ROCKS = LAND.map((b) => ROCK.map((row) => (b.tint ? row.map((c) => mix(c, b.tint, 0.22)) : row))), BACKS = LAND.map((b) => BACK.map((row) => (b.tint ? row.map((c) => mix(c, b.tint, 0.13)) : row)));
+  const sky = [...LAND[0].sky];
+
+  // ボスの絵（64×64 のポーズが 12列×2段）
+  const POSE = ["idle", "run", "jump", "fall", "slash", "spin", "dash", "hurt", "cast", "dig", "carry", "chop", "climb", "up", "front", "front_run", "back", "back_run", "back34", "left", "left_run", "left_slash", "arts", "eat"];
+  const FACE = {}; for (const k in HWSim.BOSSES) { FACE[k] = new Image(); FACE[k].src = `assets/boss/${k}.png`; }
+  const MOVE_POSE = { leap: "jump", dash: "dash", aim: "slash", rain: "cast", ring: "arts", fire: "up", blink: "spin", call: "arts" };
+  const SHOT = { soup: ["#e2552c", "#ffc25a", 6], spark: ["#ffd257", "#ffffff", 5], pad: ["#2b2433", "#e2574c", 6], word: ["#fff6e0", "#34488c", 6], rock: ["#8a7a6e", "#c9b9a8", 7], wave: ["#4aa8d8", "#d8fbff", 7] }, WORDS = "いや要するにつまり実は";
 
   // 置いた物 → 模様か絵の名前
   const PUT = Object.fromEntries(Object.entries(HWSim.ITEMS).map(([k, d]) => [d.tile, k]));
@@ -31,14 +50,14 @@
     const t = get(s.tiles, x, y), px = x * TILE, py = y * TILE, tex = HWItems.TEX[PUT[t]];
     if (LIGHTS[t]) lights.push([px + 8, py + (t === T.TORCH ? 4 : 8), ...LIGHTS[t]]);
     if (isSolid(t) && !tex) {
-      const lay = layerAt(y), c = t === T.BED ? BED : t === T.ROCK ? ROCK[lay] : SOIL[lay];
+      const lay = layerAt(y), land = biomeAt(x, y), c = t === T.BED ? BED : t === T.ROCK ? ROCKS[land][lay] : SOILS[land][lay];
       g.fillStyle = c[0]; g.fillRect(px, py, TILE, TILE);
       for (let i = 0; i < 6; i++) {
         g.fillStyle = noise(x, y, i) > 0.5 ? c[1] : c[2];
         g.fillRect(px + Math.floor(noise(x, y, i + 10) * 13), py + Math.floor(noise(x, y, i + 20) * 13), t === T.ROCK ? 4 : 2, 2);
       }
       // 空間に面したふちを明るく／暗くして、部屋の形を読みやすく
-      if (!isSolid(get(s.tiles, x, y - 1))) { g.fillStyle = t === T.SOIL && y === s.ground[x] ? "#7cc05a" : c[3]; g.fillRect(px, py, TILE, y === s.ground[x] ? 4 : 3); }
+      if (!isSolid(get(s.tiles, x, y - 1))) { g.fillStyle = t === T.SOIL && y === s.ground[x] ? LAND[land].grass : c[3]; g.fillRect(px, py, TILE, y === s.ground[x] ? 4 : 3); }
       const gem = GEM[t];
       if (gem) {   // 鉱石：またたいて、遠くからでも見つかる
         const b = 0.5 + 0.5 * Math.sin(time / 18 + x * 2 + y);
@@ -54,7 +73,7 @@
     }
     if (tex && t !== T.GLASS && t !== T.LADDER && t !== T.DOOR) { HWItems.paint(g, PUT[t], px, py); return; }
     if (y >= s.ground[x]) {
-    const back = BACK[layerAt(y)];
+    const back = BACKS[biomeAt(x, y)][layerAt(y)];
     g.fillStyle = back[0]; g.fillRect(px, py, TILE, TILE);
     g.fillStyle = back[1];
     for (let i = 0; i < 3; i++) g.fillRect(px + Math.floor(noise(x, y, i) * 12), py + Math.floor(noise(x, y, i + 5) * 14), 4, 2);
@@ -68,9 +87,9 @@
       g.fillStyle = "#6b4630"; g.fillRect(px + 4, py, 8, TILE); g.fillStyle = "#8a5f42"; g.fillRect(px + 5, py, 3, TILE);
       g.fillStyle = "#533423"; g.fillRect(px + 9, py + Math.floor(noise(x, y, 1) * 10), 2, 4); if (get(s.tiles, x, y + 1) !== T.TRUNK) { g.fillStyle = "#6b4630"; g.fillRect(px + 2, py + 12, 12, 4); }
     } else if (t === T.LEAF) {
-      const on = (a, b) => { const q = get(s.tiles, x + a, y + b); return q === T.LEAF || q === T.TRUNK; }, l = on(-1, 0) ? 0 : 2, r = on(1, 0) ? 0 : 2, u = on(0, -1) ? 0 : 2;
-      g.fillStyle = "#3f7d3a"; g.fillRect(px + l, py + u, 16 - l - r, 16 - u);
-      for (let i = 0; i < 7; i++) { g.fillStyle = noise(x, y, i) > 0.5 ? "#5fa53f" : "#79c152"; g.fillRect(px + 2 + Math.floor(noise(x, y, i + 9) * 10), py + 2 + Math.floor(noise(x, y, i + 3) * 10), 3, 2); }
+      const on = (a, b) => { const q = get(s.tiles, x + a, y + b); return q === T.LEAF || q === T.TRUNK; }, l = on(-1, 0) ? 0 : 2, r = on(1, 0) ? 0 : 2, u = on(0, -1) ? 0 : 2, leaf = LAND[biomeAt(x)].leaf;
+      g.fillStyle = leaf[0]; g.fillRect(px + l, py + u, 16 - l - r, 16 - u);
+      for (let i = 0; i < 7; i++) { g.fillStyle = noise(x, y, i) > 0.5 ? leaf[1] : leaf[2]; g.fillRect(px + 2 + Math.floor(noise(x, y, i + 9) * 10), py + 2 + Math.floor(noise(x, y, i + 3) * 10), 3, 2); }
     } else if (t === T.BOMB) { const b = Math.floor(time / 6) % 2; g.drawImage(HWItems.icon("bomb"), px, py + 1, TILE, TILE); if (b) { g.globalAlpha = 0.45; g.fillStyle = "#ff5a3c"; g.beginPath(); g.arc(px + 8, py + 10, 7, 0, 7); g.fill(); g.globalAlpha = 1; } }
     else if ([T.TORCH, T.LANTERN, T.CHEST, T.ICHEST, T.COT, T.TABLE, T.CHAIR, T.FLOWER].includes(t)) g.drawImage(HWItems.icon(PUT[t]), px, py + (t === T.TORCH || t === T.LANTERN ? 0 : t === T.CHEST || t === T.ICHEST ? 2 : 1), TILE, TILE);
     else if (t === T.PLAT) {
@@ -113,7 +132,7 @@
 
   const TILE_COLOR = { [T.SOIL]: "#9c6a45", [T.ROCK]: "#83889e", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#b58cff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db", [T.BENCH]: "#9c6a45",
     [T.IRON]: "#c5cede", [T.HOSHI]: "#9ff5ea", [T.TRUNK]: "#8a5f42", [T.LEAF]: "#5fa53f", [T.BRICK]: "#959db3", [T.CLAY]: "#b9573f", [T.KAWARA]: "#4d70a8", [T.GLASS]: "#d8f8ff", [T.LAMP]: "#ffd95e", [T.STONEWALL]: "#575d72", [T.ICHEST]: "#9aa3b5" };
-  const MOB_COLOR = { slime: "#8fd45a", jelly: "#8fe3f0", roller: "#9aa3b5", bat: "#b58cff" }, DROP = { neba: "#c9ff8a", shizuku: "#d8fbff", stone: "#c3c9d8", copper: "#f0935a", hikari: "#ffe98a", yami: "#b48aff", soil: "#c78d56", wood: "#d9a876", iron: "#c5cede", hoshi: "#9ff5ea", hane: "#b89cf0" };
+  const MOB_COLOR = { slime: "#8fd45a", jelly: "#8fe3f0", roller: "#9aa3b5", bat: "#b58cff", saboten: "#6fae4a", sasori: "#c9783f", yukidama: "#dcecf8", tsurara: "#9fd8f2", magma: "#ff9a3c", hinotama: "#ffc83c", tobinasu: "#8a5fd0", obake: "#a98af0" }, DROP = { neba: "#c9ff8a", shizuku: "#d8fbff", stone: "#c3c9d8", copper: "#f0935a", hikari: "#ffe98a", yami: "#b48aff", soil: "#c78d56", wood: "#d9a876", iron: "#c5cede", hoshi: "#9ff5ea", hane: "#b89cf0", toge: "#f0d090", koori: "#a8e0f8", honoo: "#ff9a3c", nasu: "#a98af0", kara: "#ffb45a", tane: "#ffd257", ikari: "#ff7a6b", megane: "#bfe6ff", gameki: "#c9ff8a", scarf: "#ff9fc4" };
   function onEvent(e, me, mine) {   // me は、その出来事を起こした人
     if (e.type === "hit") { text(e.x, e.y - 2, String(e.dmg), "#fff6e0"); burst(e.x, e.y + 4, "#fff6e0", 3, 1.2); }
     else if (e.type === "kill") {
@@ -137,6 +156,12 @@
     else if (e.type === "craft") burst(e.x + 6, e.y + 4, HWSim.GEAR[e.key] ? TIER[HWSim.GEAR[e.key].tier] : "#ffd257", HWSim.GEAR[e.key] ? 30 : 10, 2.6);
     else if (e.type === "jump" && e.air) burst(e.x + 6, e.y + 14, "#d8fbff", 8, 1.2);
     else if (e.type === "wave") shake = 5;
+    else if (e.type === "slam") { shake = Math.max(shake, 3); burst(e.x, e.y, "#d9c5a8", 18, 2.6); }
+    else if (e.type === "burst") burst(e.x, e.y, "#ffd257", 16, 2.4);
+    else if (e.type === "blink") burst(e.x, e.y, "#bfe6ff", 24, 2.2);
+    else if (e.type === "endure") { shake = 5; text(e.x, e.y - 8, "こらえた！", "#ffd257", 18); }
+    else if (e.type === "bossDown") { shake = 6; for (const c of ["#ffd257", "#ff9fc4", "#8fe3f0", "#ffffff"]) burst(e.x, e.y, c, 40, 5); }
+    else if (e.type === "prize") text(e.x + 6, e.y - 22, `${HWSim.nameOf(e.k)} +${e.n}`, DROP[e.k] || "#ffd257", 14);
     else if (e.type === "lair") { const d = e.to - e.from, old = texts.findIndex((q) => q.lair); if (old >= 0) texts.splice(old, 1); text(e.x * TILE + 8, e.y * TILE - 2, `湧き ${d > 0 ? "+" : ""}${d}`, d > 0 ? "#8fff9a" : "#ff9a8a", 12); texts[texts.length - 1].lair = true; }
   }
 
@@ -154,13 +179,45 @@
     cam.x = tx; cam.y += (ty - cam.y) * 0.14;
   }
 
+  function drawBoss(m, time) {
+    const def = HWSim.BOSSES[m.kind], img = FACE[m.kind], size = def.size || 64, cx = m.x + m.w / 2, foot = m.y + m.h, tell = m.act === "tell", tx = m.mx === undefined ? m.tx : m.mx, rage = m.hp < m.maxHp / 2;
+    if (tell) {   // 予告：どこが危ないかを、技の前に床や線で見せる
+      g.globalAlpha = 0.25 + 0.25 * (Math.floor(time / 5) % 2); g.fillStyle = "#ff5a3c";
+      if (m.move === "dash") g.fillRect(m.dir > 0 ? cx : cx - 290, foot - m.h, 290, m.h);
+      if (m.move === "leap") { g.beginPath(); g.ellipse(tx, foot - 2, m.w * 0.8, 7, 0, 0, 7); g.fill(); g.fillRect(tx - m.w / 2, foot - 120, m.w, 120); }
+      g.globalAlpha = 1;
+    }
+    const pose = m.grow ? "front" : m.safe ? "hurt" : tell || m.act === "do" ? MOVE_POSE[m.move] : m.act === "rest" ? "idle" : Math.floor(time / 9) % 2 ? "run" : "idle", i = Math.max(0, POSE.indexOf(pose));
+    if (rage && !m.grow) { g.globalAlpha = 0.18 + 0.1 * Math.sin(time / 5); g.fillStyle = "#ff3c2c"; g.beginPath(); g.arc(cx, m.y + m.h / 2, size * 0.55, 0, 7); g.fill(); g.globalAlpha = 1; }
+    if (img.complete && img.naturalWidth) {
+      g.save(); g.translate(snap(cx), snap(foot + size * 0.06 + (def.fly ? size * 0.18 : 0))); g.scale((m.dir < 0 ? -1 : 1) * (tell ? 1.05 : 1), tell ? 0.95 + 0.04 * Math.sin(time / 2) : 1);
+      g.globalAlpha = m.grow ? 1 - m.grow / 100 : 1;
+      if (m.hurt > 7 || (m.safe && Math.floor(time / 4) % 2)) g.filter = "brightness(1.7)";
+      g.drawImage(img, i % 12 * 64, Math.floor(i / 12) * 64, 64, 64, -size / 2, -size, size, size);
+      g.restore();
+    }
+    if (tell) outlined("！", cx, m.y - 12, "#ff7a6b", 24);
+    else if (m.act === "rest") outlined("すき！", cx, m.y - 10, "#8fff9a", 11);
+  }
+  function drawShot(q, time) {
+    const [a, b, r] = SHOT[q.k];
+    if (q.wait) {   // 落ちてくる所の予告
+      g.globalAlpha = 0.18 + 0.16 * (Math.floor(time / 5) % 2); g.fillStyle = a; g.fillRect(q.x - 5, q.y, 10, 210); g.globalAlpha = 1; outlined("!", q.x, q.y + 172, "#ff7a6b", 14); return;
+    }
+    g.globalAlpha = 0.35; g.fillStyle = b; g.beginPath(); g.arc(q.x, q.y, r + 3 + Math.sin(time / 4) * 1, 0, 7); g.fill(); g.globalAlpha = 1;
+    if (q.k === "word") { outlined(WORDS[q.id % WORDS.length], q.x, q.y + 5, a, 14); return; }
+    if (q.k === "pad") { g.save(); g.translate(q.x, q.y); g.rotate(time / 6 + q.id); g.drawImage(HWItems.icon("pad"), -7, -7, 14, 14); g.restore(); return; }
+    g.fillStyle = a; g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fill(); g.fillStyle = b; g.beginPath(); g.arc(q.x - 1, q.y - 1, r * 0.5, 0, 7); g.fill();
+  }
+
   function draw(s, me, cursor) {
     const time = s.time;
     g.setTransform(SCALE, 0, 0, SCALE, 0, 0);
     g.imageSmoothingEnabled = false;
-    const sky = g.createLinearGradient(0, -cam.y, 0, -cam.y + 22 * TILE);
-    sky.addColorStop(0, "#4b6cb7"); sky.addColorStop(0.7, "#f0b48a"); sky.addColorStop(1, "#33253a");
-    g.fillStyle = sky; g.fillRect(0, 0, VW, VH);
+    const land = LAND[biomeAt(Math.floor((cam.x + VW / 2) / TILE))], air = g.createLinearGradient(0, -cam.y, 0, -cam.y + 40 * TILE);
+    for (const i of [0, 1]) sky[i] = Math.abs(hex(sky[i])[0] - hex(land.sky[i])[0]) + Math.abs(hex(sky[i])[2] - hex(land.sky[i])[2]) < 24 ? land.sky[i] : mix(sky[i], land.sky[i], 0.06);   // 土地が変わると、空の色もゆっくり変わる
+    air.addColorStop(0, sky[0]); air.addColorStop(0.75, sky[1]); air.addColorStop(1, "#33253a");
+    g.fillStyle = air; g.fillRect(0, 0, VW, VH);
     if (shake > 0) { const q = () => Math.round((Math.random() - 0.5) * shake) / 2; g.translate(q(), q()); shake--; }   // 0.5刻みにしないとマスの間に線が出る
     g.translate(-snap(cam.x), -snap(cam.y));
     const x0 = Math.max(0, Math.floor(cam.x / TILE)), y0 = Math.max(0, Math.floor(cam.y / TILE)), x1 = Math.min(W - 1, x0 + 41), y1 = Math.min(H - 1, y0 + 23);
@@ -183,15 +240,19 @@
     }
 
     for (const m of s.mobs) {
+      if (HWSim.MOBS[m.kind].boss) continue;
       if (m.x < cam.x - 20 || m.x > cam.x + VW + 20 || m.y < cam.y - 20 || m.y > cam.y + VH + 20) continue;
       const img = HWSprites.get(m.kind, { flip: m.vx < 0 || (!m.vx && m.dir < 0), lv: m.lv, white: m.hurt > 6 });
-      const k = m.grow ? 1 - m.grow / HWSim.TUNE.spawnGrow : 1, squash = m.kind === "slime" && m.ground ? Math.sin(time / 9 + m.id) * 0.06 : 0;
+      const k = m.grow ? 1 - m.grow / HWSim.TUNE.spawnGrow : 1, soft = (HWSim.MOBS[m.kind].ai || m.kind) === "slime", squash = soft && m.ground ? Math.sin(time / 9 + m.id) * 0.06 : 0;
       const w = 16 * (k + squash * k), h = 16 * (k - squash * k);
       g.globalAlpha = m.grow ? 0.6 : 1;
-      g.drawImage(img, m.x + m.w / 2 - w / 2, m.y + m.h + (m.kind === "slime" ? 1 : 2) - h, w, h);
+      g.drawImage(img, m.x + m.w / 2 - w / 2, m.y + m.h + (soft ? 1 : 2) - h, w, h);
       g.globalAlpha = 1;
       if (m.hp < m.maxHp) { g.fillStyle = "#1a1220"; g.fillRect(m.x - 1, m.y - 6, 14, 3); g.fillStyle = "#ff7a6b"; g.fillRect(m.x, m.y - 5, 12 * m.hp / m.maxHp, 1); }
     }
+
+    for (const m of s.mobs) if (HWSim.MOBS[m.kind].boss) drawBoss(m, time);
+    for (const q of s.shots) drawShot(q, time);
 
     for (const d of s.drops) {   // 落ちている物：半分の大きさで、ふわふわ浮かせて目立たせる
       if (d.x < cam.x - 20 || d.x > cam.x + VW + 20 || d.y < cam.y - 20 || d.y > cam.y + VH + 20) continue;
@@ -246,26 +307,54 @@
     }
     if (me.warp) { const k = me.warp / HWSim.TUNE.warp; g.strokeStyle = "#c3a4ff"; g.lineWidth = 3; g.beginPath(); g.arc(me.x + 6, me.y + 7, 16, -Math.PI / 2, -Math.PI / 2 + k * 6.28); g.stroke(); }
     g.setTransform(SCALE, 0, 0, SCALE, 0, 0);   // ここから下は画面に固定
+    const boss = s.mobs.filter((m) => HWSim.MOBS[m.kind].boss).sort((a, b) => Math.abs(a.x - me.x) - Math.abs(b.x - me.x))[0];
+    if (boss) {   // ボスの体力は、画面の上に大きく
+      const w = 360, x = VW / 2 - w / 2, k = Math.max(0, boss.hp / boss.maxHp);
+      outlined(HWSim.BOSSES[boss.kind].name, VW / 2, 18, "#fff6e0", 14);
+      g.fillStyle = "#1a1220"; g.fillRect(x - 2, 23, w + 4, 11); g.fillStyle = "#4a2430"; g.fillRect(x, 25, w, 7); g.fillStyle = k < 0.5 ? "#ff5a3c" : "#ffb52e"; g.fillRect(x, 25, w * k, 7); g.fillStyle = "#1a1220"; g.fillRect(VW / 2 - 1, 25, 2, 7);
+    }
     if (me.wave) {
       g.globalAlpha = 0.10 + 0.05 * Math.sin(time / 5); g.fillStyle = "#ffb000"; g.fillRect(0, 0, VW, VH); g.globalAlpha = 1;
-      outlined("大湧き!", VW / 2, 58, "#ffd257", 28);
+      outlined("大湧き!", VW / 2, 66, "#ffd257", 28);
     }
   }
 
   // 地図：画面に入ったことのある所だけ描かれる
   const MINI = { [T.SOIL]: "#6b4a36", [T.ROCK]: "#5d6173", [T.BED]: "#211a2a", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#d9c5ff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db", [T.BENCH]: "#ffb27d",
     [T.IRON]: "#c5cede", [T.HOSHI]: "#9ff5ea", [T.TRUNK]: "#6b4630", [T.LEAF]: "#4f9440", [T.PLANK]: "#c08a5c", [T.BRICK]: "#959db3", [T.CLAY]: "#b9573f", [T.KAWARA]: "#4d70a8", [T.GLASS]: "#bff2ff", [T.LAMP]: "#ffd95e", [T.WOODWALL]: "#6a4a38", [T.STONEWALL]: "#4d5265", [T.DOOR]: "#a8734a", [T.LADDER]: "#a56d3b", [T.CHEST]: "#ffd257", [T.ICHEST]: "#ffd257", [T.COT]: "#e2574c" };
-  function minimap(cv, s, me, seen) {
-    const c = cv.getContext("2d");
-    if (cv.width !== W) { cv.width = W; cv.height = H; }
-    c.fillStyle = "#0d090f"; c.fillRect(0, 0, W, H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      if (!seen[y * W + x]) continue;
-      c.fillStyle = MINI[s.tiles[y * W + x]] || (y < s.ground[x] ? "#6f86bd" : "#2b2033"); c.fillRect(x, y, 1, 1);
-    }
-    for (const id in s.lairs) { c.fillStyle = "#c08bff"; c.fillRect(s.lairs[id].x - 1, s.lairs[id].y - 1, 3, 3); }
-    for (const id in s.players) if (s.players[id] !== me) { c.fillStyle = "#6fd0ff"; c.fillRect(HWSim.tileX(s.players[id]) - 1, HWSim.tileY(s.players[id]) - 1, 3, 3); }
-    c.fillStyle = "#ff5a4d"; c.fillRect(HWSim.tileX(me) - 1, HWSim.tileY(me) - 1, 3, 3);
+  // 世界が広いので、1マス1ドットの地図を裏で1枚作り、そこから切り出して見せる
+  const whole = document.createElement("canvas"), wc = whole.getContext("2d"), dots = wc.createImageData(W, H), paper = new Uint32Array(dots.data.buffer);
+  whole.width = W; whole.height = H;
+  const rgb = (c) => { const [r, q, b] = hex(c); return (255 << 24 | b << 16 | q << 8 | r) >>> 0; };
+  const INK = Object.fromEntries(Object.entries(MINI).map(([k, c]) => [k, rgb(c)])), DARK = rgb("#0d090f"), CAVE = rgb("#2b2033");
+  const GROUND = LAND.map((b) => [0, 1, 2].map((l) => rgb(b.tint ? mix(["#6b4a36", "#46605a", "#4f3a62"][l], b.tint, b.k * 0.8) : ["#6b4a36", "#46605a", "#4f3a62"][l]))), AIR = LAND.map((b) => rgb(mix(b.sky[0], b.sky[1], 0.35)));
+  function survey(s, seen) {
+    for (let y = 0, i = 0; y < H; y++) { const l = layerAt(y); for (let x = 0; x < W; x++, i++) { const t = s.tiles[i]; paper[i] = !seen[i] ? DARK : t === T.SOIL ? GROUND[biomeAt(x, y)][l] : INK[t] || (y < s.ground[x] ? AIR[biomeAt(x)] : CAVE); } }
+    wc.putImageData(dots, 0, 0);
   }
-  window.HWRender = { draw, follow, minimap, cam, VW, VH, onEvent, canvas };
+  function marks(c, s, me, ox, oy, k, z) {
+    const dot = (x, y, color) => { c.fillStyle = color; c.fillRect((x - ox) * k - z / 2, (y - oy) * k - z / 2, z, z); };
+    for (const id in s.lairs) dot(s.lairs[id].x, s.lairs[id].y, "#c08bff");
+    if (me.bed) dot(me.bed.x, me.bed.y, "#ffd257");
+    for (const m of s.mobs) if (HWSim.MOBS[m.kind].boss) dot((m.x + m.w / 2) / TILE, m.y / TILE, "#ff9a3c");
+    for (const id in s.players) if (s.players[id] !== me) dot(HWSim.tileX(s.players[id]), HWSim.tileY(s.players[id]), "#6fd0ff");
+    dot(HWSim.tileX(me), HWSim.tileY(me), "#ff5a4d");
+  }
+  function minimap(cv, s, me, seen) {   // 右の小さい地図：自分のまわりだけ
+    const c = cv.getContext("2d"), w = 160, h = 100, ox = Math.max(0, Math.min(W - w, HWSim.tileX(me) - w / 2)), oy = Math.max(0, Math.min(H - h, HWSim.tileY(me) - h / 2));
+    if (cv.width !== w) { cv.width = w; cv.height = h; }
+    survey(s, seen); c.drawImage(whole, ox, oy, w, h, 0, 0, w, h); marks(c, s, me, ox, oy, 1, 3);
+  }
+  function bigmap(cv, s, me) {   // [M] の大きい地図：全体
+    const c = cv.getContext("2d"), top = 34;
+    if (cv.width !== W) { cv.width = W; cv.height = H + top; }
+    c.fillStyle = "#1a1220"; c.fillRect(0, 0, W, top); c.drawImage(whole, 0, top);
+    c.font = "16px DotGothic16, sans-serif"; c.textAlign = "center";
+    let from = 0;
+    for (const z of ZONES) { const been = me.lands && me.lands[z.b]; c.fillStyle = LAND[z.b].grass; c.fillRect(from + 1, top - 5, z.to - from - 2, 4); c.fillStyle = "#fff6e0"; c.fillText(been ? BIOMES[z.b].name : "？？？", (from + z.to) / 2, 20); from = z.to; }
+    c.textAlign = "left"; c.font = "11px DotGothic16, sans-serif";
+    LAYERS.forEach((l, i) => { if (!i) return; c.strokeStyle = "#ffffff55"; c.setLineDash([3, 5]); c.beginPath(); c.moveTo(0, l.top + top); c.lineTo(W, l.top + top); c.stroke(); c.setLineDash([]); c.fillStyle = "#ffffffaa"; c.fillText(l.name, 6, l.top + top + 12); });
+    marks(c, s, me, 0, -top, 1, 6);
+  }
+  window.HWRender = { draw, follow, minimap, bigmap, cam, VW, VH, onEvent, canvas };
 })();

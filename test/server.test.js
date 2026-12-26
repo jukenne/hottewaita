@@ -40,7 +40,7 @@ test("守り：合言葉・別サイト・古い画面・黙ったままの接�
   const no = async (o, why) => { const c = client(srv, "だれか", o); await until(() => c.closed); assert.strictEqual(c.bye, why); assert.ok(!c.hi); };
   await no({ pass: "WRONG" }, "pass"); await no({ build: "old" }, "update"); await no({ origin: "http://evil.example" }); await no({ path: "admin" });
   const get = (p, host) => new Promise((ok) => http.get(srv.url + p, { headers: host ? { host } : {} }, (r) => { r.resume(); ok([r.statusCode, r.headers]); }).on("error", () => ok([0])));
-  assert.strictEqual((await get(""))[0], 200); assert.match((await get(""))[1]["content-security-policy"], /default-src 'self'/); assert.strictEqual((await get("js/main.js"))[0], 200);
+  assert.strictEqual((await get(""))[0], 200); assert.match((await get(""))[1]["content-security-policy"], /default-src 'self'/); assert.strictEqual((await get("js/main.js"))[0], 200); assert.strictEqual((await get("assets/boss/hanabishi.png"))[1]["content-type"], "image/png");
   for (const p of ["server/index.js", "data/config.json", "data/world.json", "../CLAUDE.md", "js/%2e%2e/CLAUDE.md", "js/", "CLAUDE.md", ".git/config"]) assert.strictEqual((await get(p))[0], 404, p);
   assert.strictEqual((await get("", "evil.example"))[0], 0);
   for (let i = 0; i < 4; i++) await no({ pass: "WRONG" }, "pass");
@@ -68,10 +68,10 @@ test("名前：同じ名前はいま遊んでいたら断り、いなければ�
 test("止めても世界が残り、止まっていた間も放置部屋が稼ぐ。壊れたセーブは上書きしない", async (t) => {
   const dir = tmp(t), one = await up(t, dir), a = await joined(one, "あき"), s = one.game.s; SIM.give(s.players[a.id], "yami", 5); s.tiles[idx(3, 40)] = T.PLAT;
   s.tiles[idx(40, 40)] = T.CORE; s.lairs[a.id] = { owner: a.id, x: 40, y: 40, level: 1, acc: 0, born: s.time - 18000, chest: new Array(9).fill(null), log: Array.from({ length: 100 }, () => ({ t: s.time, k: "neba", n: 1 })), view: null }; SIM.refresh(s);
-  await one.end(); const f = path.join(dir, "world.json"), box = JSON.parse(fs.readFileSync(f)); box.at -= 3600000; fs.writeFileSync(f, JSON.stringify(box));
+  await one.end(); const f = path.join(dir, "world2.json"), box = JSON.parse(fs.readFileSync(f)); box.at -= 3600000; fs.writeFileSync(f, JSON.stringify(box));
   const two = await up(t, dir), b = await joined(two, "あき"); assert.strictEqual(b.id, a.id); assert.strictEqual(two.game.s.tiles[idx(3, 40)], T.PLAT); assert.ok(b.own.slots.some((c) => c && c.k === "yami"));
   assert.ok(b.own.chest[0].n > 1000 || b.own.chest[1], "1時間で約1200こ"); await two.end();
-  fs.writeFileSync(f, "{こわれた"); await assert.rejects(start({ dir, pass: PASS })); assert.strictEqual(fs.readFileSync(f, "utf8"), "{こわれた"); assert.ok(fs.existsSync(path.join(dir, "backup-1.json")));
+  fs.writeFileSync(f, "{こわれた"); await assert.rejects(start({ dir, pass: PASS })); assert.strictEqual(fs.readFileSync(f, "utf8"), "{こわれた"); assert.ok(fs.existsSync(path.join(dir, "world2-backup-1.json")));
 });
 test("鉱石は15分後、近くに人がいなければ復活する", () => {
   const s = SIM.create(1), p = SIM.join(s, "a"), i = s.tiles.indexOf(T.COPPER), x = i % WD.W, y = Math.floor(i / WD.W); s.tiles[i] = T.AIR; p.inv = 1e9;
@@ -120,4 +120,11 @@ test("チェスト：開いた人にだけ中身が届き、片方が入れた�
   a.act("place", x, y, "chest", 9); await until(() => s.chests[i]); a.act("open", i); a.act("quick", "s10", i); await until(() => a.own.box && a.own.box.slots[0]); assert.strictEqual(a.own.box.slots[0].n, 30); assert.ok(!b.own.box);
   b.act("open", i); await until(() => b.own.box && b.own.box.slots[0]); a.act("takeAll", i); b.act("takeAll", i); await until(() => !a.own.box.slots[0] && !b.own.box.slots[0]); assert.strictEqual(SIM.count(p, "neba") + SIM.count(q, "neba"), 30);
   b.act("open", null); await until(() => b.own.box === null); for (const v of ["x", -1, 1e9, {}, 1.5]) { b.act("open", v); b.act("stash", v); b.act("takeAll", v); b.act("use", v); } await until(() => b.own.ack === b.n); assert.ok(!b.closed);
+});
+test("ボス：来た・たおした は遠くの人にも届き、弾と動きは近くの人にだけ。前の広さの世界には触らない", async (t) => {
+  const dir = tmp(t), old = path.join(dir, "world.json"); fs.writeFileSync(old, "前の世界"); const srv = await up(t, dir), a = await joined(srv, "あき"), b = await joined(srv, "ぼぶ"), s = srv.game.s, p = s.players[a.id], q = s.players[b.id]; p.inv = q.inv = 1e9;
+  require("../tools/boss.js").put(s, p, "hanabishi"); SIM.give(p, "hanabi", 1); await until(() => a.last.tp === p.tp); a.act("use", "s9"); await until(() => [a, b].every((c) => c.ev.some((e) => e.type === "bossCome")));
+  await until(() => a.last.ms.some((m) => m[1] === "hanabishi" && m[12] === "tell") && a.last.ss.length >= 0, "予告"); await until(() => a.last.ss.length > 0, "弾"); assert.strictEqual(b.last.ss.length, 0);
+  const m = s.mobs.find((x) => x.kind === "hanabishi"); m.hp = 1; p.x = m.x; await until(() => { p.x = m.x; p.y = m.y; return !s.mobs.includes(m); }); await until(() => [a, b].every((c) => c.ev.some((e) => e.type === "bossDown"))); await until(() => a.own.beat.hanabishi === 1);
+  assert.ok(!b.ev.some((e) => e.type === "prize")); await srv.end(); assert.strictEqual(fs.readFileSync(old, "utf8"), "前の世界"); assert.ok(fs.existsSync(path.join(dir, "world2.json")));
 });

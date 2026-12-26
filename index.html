@@ -18,6 +18,7 @@
       <h3>手持ち <small>ここに入れた物を 1〜9 で持つ</small></h3><div id="hand" class="grid"></div>
       <h2 id="makeTitle"></h2><div id="tabs"></div><div id="make"></div>
     </div>
+    <div id="mapWindow" hidden><h2>地図 <small>[M] とじる</small></h2><canvas id="bigmap" aria-label="世界全体の地図"></canvas><p><i class="you"></i>自分 <i class="friend"></i>友達 <i class="room"></i>放置部屋 <i class="bed"></i>ベッド <i class="foe"></i>ボス</p></div>
     <div id="toast" role="status"></div>
     <div id="title">
       <h1><span class="dig">掘</span>って<span class="spring">湧</span>いた</h1>
@@ -29,7 +30,7 @@
       </form>
       <p id="joinNote" role="alert"></p>
       <button id="start">はじめる</button>
-      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　R長押し 地上へ帰る　TAB 持ち物・作る</p>
+      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　R長押し 地上へ帰る　TAB 持ち物・作る　M 地図</p>
     </div>
   </main>
   <footer>
@@ -40,11 +41,12 @@
   <aside>
     <section id="here">
       <h2><span id="layer"></span><span id="depth"></span></h2>
-      <canvas id="map" aria-label="地図"></canvas>
+      <p id="danger"></p>
+      <canvas id="map" aria-label="地図" title="クリックか M で大きい地図"></canvas>
       <h3>大湧きまで</h3>
       <div class="bar wave"><i></i><span></span></div>
     </section>
-    <section id="goal"><h2>つぎの目標</h2><p id="goalText"></p></section>
+    <section id="goal"><div id="era" aria-label="いまの時代"></div><h2>つぎの目標</h2><p id="goalText"></p></section>
     <section id="lair" hidden>
       <h2>放置部屋 <span id="coreLv"></span></h2>
       <div class="big"><span id="perMin">0</span><small>体/分 湧く</small><em id="diff"></em></div>

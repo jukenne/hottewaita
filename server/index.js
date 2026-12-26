@@ -8,12 +8,12 @@ const { createGame } = require("./game.js"), { createStore } = require("./store.
 
 const ROOT = path.join(__dirname, "..");
 const LIMIT = { bytes: 1024, perSec: 150, conns: 24, hello: 30000, idle: 20000, fails: 5, block: 600000, backlog: 1 << 20 };
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8" };
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".ttf": "font/ttf", ".png": "image/png", ".txt": "text/plain; charset=utf-8" };
 
 // 配るファイルは起動時に読み、アドレスの完全一致で引く（server/ data/ docs/ などは一覧に無いので届かない）
 function readFiles() {
   const map = new Map(), hash = crypto.createHash("sha256");
-  for (const dir of ["shared", "js", "css", "assets/fonts"]) for (const f of fs.readdirSync(path.join(ROOT, dir)).sort()) {
+  for (const dir of ["shared", "js", "css", "assets/fonts", "assets/boss"]) for (const f of fs.readdirSync(path.join(ROOT, dir)).sort()) {
     const type = MIME[path.extname(f)];
     if (!type) continue;
     const data = fs.readFileSync(path.join(ROOT, dir, f));
@@ -78,7 +78,7 @@ async function start(o) {
 }
 // allow: 入れてよい IP の一覧（Set か Map）。null なら調べない（このPCだけのとき）
 async function run({ dir, bind = "local", port = 0, pass, seed, allow = null, log = () => {} }, free) {
-  const store = createStore(dir), saved = store.load(), { map, build } = readFiles();
+  const store = createStore(dir), old = store.hasOld(), saved = store.load(), { map, build } = readFiles();
   const s = saved ? saved.s : SIM.create(seed === undefined ? crypto.randomInt(1e9) : seed);
   if (saved) {   // 止まっていた間の、放置部屋の稼ぎ
     const min = (Date.now() - saved.at) / 60000;
@@ -189,6 +189,7 @@ async function run({ dir, bind = "local", port = 0, pass, seed, allow = null, lo
   const save = () => { try { store.save(s); } catch (e) { log("保存に失敗: " + e.message); } };
   const timers = [loop, setInterval(save, 30000), setInterval(() => store.backup(), 1800000), setInterval(() => conns.forEach((c) => c.beat()), 5000)];
   save();
+  if (old) log("世界が広くなったので、新しい世界で始めた。前の世界は data\\world.json にそのまま残してある");
   return {
     url: `http://${host}:${at}/`, build, game, load, conns, save,
     setAllow(list) { allow = list; for (const c of conns) if (!mayEnter(c.ip)) c.drop(); },

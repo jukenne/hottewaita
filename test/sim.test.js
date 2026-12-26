@@ -2,6 +2,7 @@
 const test = require("node:test"), assert = require("node:assert");
 const WD = require("../shared/world.js"), SIM = require("../shared/sim.js"), { LAIRS, lab, idle, CX, CY } = require("../tools/balance.js");
 const { T, W, H, idx, TILE } = WD;
+{ const make = WD.generate, keep = {}; WD.generate = (k) => { const g = keep[k] || (keep[k] = make(k)); return { tiles: g.tiles.slice(), ground: g.ground.slice(), home: { ...g.home }, trees: g.trees }; }; }   // 同じ種の世界は使い回して、テストを速くする
 const start = (seed = 1) => { const s = SIM.create(seed); return { s, p: SIM.join(s, "a") }; };
 const wait = (s, n, i) => { for (let k = 0; k < n; k++) SIM.step(s, { a: i || {} }); };
 const dig = (s, x, y) => { for (let i = 0; i < 300 && s.tiles[idx(x, y)] !== T.AIR; i++) SIM.step(s, { a: { dig: { x, y } } }); };
@@ -33,9 +34,9 @@ test("自然湧きは近すぎず、たどり着ける場所だけ。密室に�
   q.s.tiles[idx(30, 45)] = q.s.tiles[idx(31, 45)] = T.AIR; q.p.x = 30 * TILE + 2; q.p.y = 45 * TILE + 2; wait(q.s, 2000); assert.strictEqual(q.s.mobs.length, 0);
 });
 test("深い層ほど強い敵が湧く", () => {
-  for (const [y, lv] of [[25, 1], [50, 2], [80, 3]]) {
-    const { s, p } = start(); for (let x = 60; x < 100; x++) for (let k = 0; k < 4; k++) s.tiles[idx(x, y - k)] = T.AIR; for (let x = 60; x < 100; x++) s.tiles[idx(x, y + 1)] = T.SOIL;
-    p.x = 80 * TILE; p.y = y * TILE; const got = new Set(); for (let i = 0; i < 1500; i++) { p.hp = 9; SIM.step(s, {}); s.mobs.forEach((m) => { if (Math.abs(m.y / TILE - y) < 4) got.add(m.lv); }); }
+  for (const [y, lv] of [[60, 1], [120, 2], [200, 3]]) {
+    const { s, p } = start(); for (let x = 460; x < 500; x++) for (let k = 0; k < 4; k++) s.tiles[idx(x, y - k)] = T.AIR; for (let x = 460; x < 500; x++) s.tiles[idx(x, y + 1)] = T.SOIL;
+    p.x = 480 * TILE; p.y = y * TILE; const got = new Set(); for (let i = 0; i < 1500; i++) { p.hp = 9; SIM.step(s, {}); s.mobs.forEach((m) => { if (Math.abs(m.y / TILE - y) < 4) got.add(m.lv); }); }
     assert.deepStrictEqual([...got], [lv]);
   }
 });
@@ -95,7 +96,7 @@ test("25体で大湧き。10秒で終わる", () => {
 test("セーブして読むと続きが同じになる。壊れた・古いデータは断る", () => {
   const { s } = inLab("3段・トゲ玉5マスおき"); wait(s, 900, { right: true });
   const t = SIM.load(SIM.save(s)); wait(s, 900); wait(t, 900); assert.strictEqual(SIM.save(s), SIM.save(t));
-  for (const bad of ["", "null", "{}", '{"version":1,"tiles":[]}', '{"version":2,"tiles":[]}', '{"version":3,"tiles":[]}']) assert.throws(() => SIM.load(bad));
+  for (const bad of ["", "null", "{}", '{"version":1,"tiles":[]}', '{"version":2,"tiles":[]}', '{"version":3,"tiles":[]}', '{"version":7,"tiles":[]}']) assert.throws(() => SIM.load(bad));
 });
 test("でたらめ操作を続けても、壁に埋まらず数字も壊れない", () => {
   for (let seed = 1; seed <= 6; seed++) {
@@ -127,10 +128,10 @@ test("つるはしの段階が足りない鉱石は掘れず、足りれば2こ�
 test("クラフト：素材を見つけるまで作れず、作ると素材が減って身につき、2つ目は作れない", () => {
   const { s, p } = start(); bag(p, { copper: 50, neba: 50 }); s.tiles[idx(SIM.tileX(p) + 2, SIM.tileY(p))] = T.BENCH;
   assert.ok(!SIM.craft(s, "a", "w1a")); p.found.copper = 1; const old = SIM.stats(p).atk;
-  assert.ok(SIM.craft(s, "a", "w1a")); assert.strictEqual(have(p, "copper"), 42); assert.ok(SIM.stats(p).atk > old); assert.strictEqual(have(p, "w0"), 1);   // 着ていた物は持ち物へ
+  assert.ok(SIM.craft(s, "a", "w1a")); assert.strictEqual(have(p, "copper"), 30); assert.ok(SIM.stats(p).atk > old); assert.strictEqual(have(p, "w0"), 1);   // 着ていた物は持ち物へ
   for (const k of ["zzz", "constructor", undefined]) { assert.ok(!SIM.craft(s, "a", k)); assert.ok(!SIM.equip(s, "a", k)); }
   assert.ok(SIM.equip(s, "a", "s" + p.slots.findIndex((c) => c && c.k === "w0"))); assert.strictEqual(p.gear.weapon, "w0"); assert.strictEqual(have(p, "w1a"), 1); assert.strictEqual(have(p, "w0"), 0);
-  SIM.take(p, "copper", 41); assert.ok(!SIM.craft(s, "a", "a1"));
+  SIM.take(p, "copper", 29); assert.ok(!SIM.craft(s, "a", "a1"));
 });
 test("上の段階の装備ほど強い。世界の鉱石は1人が全部作っても足りる", () => {
   const G = Object.values(SIM.GEAR), sum = {}; for (const g of G) for (const k in g.cost || {}) sum[k] = (sum[k] || 0) + g.cost[k];
@@ -168,17 +169,6 @@ test("壊した置き物は、同じ物が1つ落ちる", () => {
   for (const [item, k] of [["plat", "plat"], ["stone", "stone"], ["bench", "bench"], ["trap", "trap"], ["moss", "moss"]]) {
     const { s, p } = inLab("小部屋・トゲ玉なし"); p.unlocked = true; bag(p, { [k]: 1 }); assert.ok(SIM.place(s, "a", CX - 1, CY, item), item); assert.strictEqual(have(p, k), 0); dig(s, CX - 1, CY); assert.strictEqual(total(s, k), 1);
   }
-});
-test("前の版のセーブを引き継げる", () => {
-  for (const version of [3, 4]) {
-    const { s } = start(4), o = JSON.parse(SIM.save(s)), q = o.players.a; o.version = version; delete q.slots;
-    q.bag = { soil: 200, stone: 0, neba: 77, shizuku: 0, copper: 0, hikari: 0, yami: 0, ...(version > 3 && { bench: 2, core: 0, trap: 3, moss: 0 }) }; q.owned = { w0: 1, p0: 1, a0: 1, b0: 1, w1a: 1 }; q.gear.weapon = "w1a";
-    if (version === 3) { delete o.drops; delete q.did; }
-    const n = SIM.load(JSON.stringify(o)), a = n.players.a; assert.strictEqual(have(a, "soil"), 200); assert.strictEqual(have(a, "neba"), 77); assert.strictEqual(have(a, "w0"), 1); assert.strictEqual(have(a, "w1a"), 0); assert.strictEqual(a.gear.weapon, "w1a");
-    assert.strictEqual(a.slots.length, 39); wait(n, 600);
-  }
-  const { s } = inLab("小部屋・トゲ玉なし"), o = JSON.parse(SIM.save(s)); o.version = 4; o.players.a.bag = {}; o.players.a.owned = {}; o.lairs.a.chest = { neba: 100, shizuku: 5, stone: 0, kills: 80 };
-  const c = SIM.load(JSON.stringify(o)).lairs.a.chest; assert.strictEqual(box(c, "neba"), 100); assert.strictEqual(box(c, "shizuku"), 5);
 });
 test("すべてのアイテムと装備に、くずれていないドット絵がある", () => {
   assert.deepStrictEqual(require("../js/items.js").check([...Object.keys(SIM.MATERIALS), ...Object.keys(SIM.ITEMS), ...Object.keys(SIM.GEAR)]), []);
@@ -227,7 +217,7 @@ test("置き物は全部、置けて、壊すと同じ物が1つ戻る。床の�
 test("木：どこを切っても1本まるごと倒れて木材になり、15分後に人がいなければ生える", () => {
   const { s, p } = start(1), g = WD.generate(1), tr = g.trees[0], n = () => WD.treeTiles(tr).filter(([x, y, t]) => s.tiles[idx(x, y)] === t).length, all = n(); assert.ok(g.trees.length > 8 && all > 8);
   p.x = (tr.x + 1) * TILE; p.y = (tr.y - 1) * TILE; p.inv = 1e9; dig(s, tr.x, tr.y - 1); assert.strictEqual(n(), 0); assert.strictEqual(total(s, "wood"), tr.h * 2);
-  for (const r of s.regrow) r.at = 0; wait(s, 60); assert.strictEqual(n(), 0); SIM.teleport(p, 100, 20); p.x = (tr.x > 80 ? 10 : 150) * TILE; for (const r of s.regrow) r.at = 0; wait(s, 130); assert.strictEqual(n(), all);
+  for (const r of s.regrow) r.at = 0; wait(s, 60); assert.strictEqual(n(), 0); SIM.teleport(p, 100, 20); p.x = (tr.x + 60) * TILE; for (const r of s.regrow) r.at = 0; wait(s, 130); assert.strictEqual(n(), all);
 });
 test("チェスト：しまえて、だれでも取り出せる。中身があると壊せず、遠くからは使えない", () => {
   const { s, p } = roomy("chest"); bag(p, { soil: 70, neba: 5 }); assert.ok(SIM.place(s, "a", CX + 1, F, "chest")); const i = idx(CX + 1, F), b = (n) => `b${i}-${n}`; assert.strictEqual(s.chests[i].length, 20);
@@ -277,8 +267,44 @@ test("ベッド：帰る場所になり、そこから地上・湧き石へも�
 test("かべ：敵が湧かず、上に家具を重ねると、かべは手もとに戻る", () => {
   const { s, p } = roomy("woodwall", 2); bag(p, { lantern: 1 }); assert.ok(WD.standable(s.tiles, CX + 2, F)); assert.ok(SIM.place(s, "a", CX + 2, F, "woodwall")); assert.ok(!WD.standable(s.tiles, CX + 2, F)); assert.ok(!SIM.place(s, "a", CX + 2, F, "woodwall")); assert.ok(SIM.place(s, "a", CX + 2, F, "lantern")); assert.strictEqual(total(s, "woodwall"), 2);
 });
-test("前の版の世界に、新しい鉱石と木が足され、建てた物と穴はそのまま", () => {
-  const { s, p } = start(3); wait(s, 60); const o = JSON.parse(SIM.save(s)), news = [T.IRON, T.HOSHI], old = o.tiles.map((t) => (news.includes(t) ? T.SOIL : t === T.TRUNK || t === T.LEAF ? T.AIR : t)); old[idx(50, 50)] = T.PLAT; for (let x = 60; x < 70; x++) for (let y = 40; y < 90; y++) old[idx(x, y)] = T.AIR;
-  o.tiles = old; o.version = 6; delete o.chests; delete o.bombs; delete o.players.a.gear.charm; delete o.players.a.bed; const n = SIM.load(JSON.stringify(o)); assert.strictEqual(n.players.a.gear.charm, "m0");
-  n.tiles.forEach((t, i) => { if (t !== old[i]) assert.ok(news.includes(t) ? old[i] === T.SOIL || old[i] === T.ROCK : old[i] === T.AIR && (t === T.TRUNK || t === T.LEAF)); }); for (const k of [...news, T.TRUNK]) assert.ok(n.tiles.filter((t) => t === k).length > 20); wait(n, 300);
+
+// ---- 土地・時代・ボス ----
+const { fight, put } = require("../tools/boss.js");
+test("土地：左右に進むと変わり、外側ほど敵が強い。どの土地も地上から洞窟へ入れて、その土地の敵がいる", () => {
+  const row = [100, 250, 480, 720, 880].map((x) => WD.biomeAt(x)); assert.deepStrictEqual(row, [3, 1, 0, 2, 4]); assert.deepStrictEqual([100, 250, 480, 720, 880].map((x) => WD.lvAt(x, 60)), [3, 2, 1, 2, 3]); assert.strictEqual(WD.lvAt(880, 230), 5);
+  for (const [x, own] of [[250, ["saboten", "sasori"]], [720, ["yukidama", "tsurara"]], [100, ["magma", "hinotama"]], [880, ["tobinasu", "obake"]]]) {
+    const { s, p } = start(2); p.x = x * TILE; p.y = (s.ground[x] - 2) * TILE; const got = new Set(); for (let i = 0; i < 5400; i++) { p.hp = 9; SIM.step(s, {}); s.mobs.forEach((m) => got.add(m.kind)); }
+    for (const k of own) assert.ok(got.has(k), k); assert.ok(!Object.keys(SIM.BOSSES).some((k) => got.has(k)));
+  }
+});
+test("時代：核がないと次の装備は作れない。4つの時代のボスの核が、順番につながっている", () => {
+  const G = SIM.GEAR, need = { 2: "kara", 3: "tane", 4: "ikari" };
+  for (const [k, g] of Object.entries(G)) if (g.tier > 1 && g.slot !== "charm") assert.ok(g.cost[need[g.tier]] > 0, k);
+  for (const b of Object.values(SIM.BOSSES)) { assert.ok(SIM.MAKE[b.call]); for (const k in SIM.MAKE[b.call].cost) { const src = Object.values(SIM.BOSSES).find((q) => q.drop === k); assert.ok(!src || src.era < b.era, b.name + k); } }
+  const { s, p } = roomy("bench"); p.unlocked = true; SIM.place(s, "a", CX + 1, F, "bench"); bag(p, { hikari: 64, stone: 64 }); p.found.hikari = 1; assert.ok(!SIM.craft(s, "a", "p2")); bag(p, { kara: 1 }); assert.ok(SIM.craft(s, "a", "p2")); assert.strictEqual(have(p, "kara"), 0);
+});
+test("呼び出し：決まった土地でだけ使え、使うと減る。2体目は呼べない", () => {
+  for (const kind in SIM.BOSSES) {
+    const { s, p } = start(1), k = SIM.BOSSES[kind].call; bag(p, { [k]: 2 }); wait(s, 5); assert.ok(!SIM.use(s, "a", "s9"), kind); assert.ok(SIM.callProblem(s, "a", k)); assert.strictEqual(have(p, k), 2);
+    put(s, p, kind); wait(s, 20); assert.strictEqual(SIM.callProblem(s, "a", k), ""); assert.ok(SIM.use(s, "a", "s9")); assert.strictEqual(have(p, k), 1); assert.ok(!SIM.use(s, "a", "s9")); assert.strictEqual(have(p, k), 1); assert.strictEqual(s.mobs.filter((m) => m.kind === kind).length, 1);
+  }
+});
+test("ボス：その時代の装備で勝てる。核は戦った全員に3こずつ。動きも数字も壊れない", () => {
+  for (const kind in SIM.BOSSES) {
+    const { s, won, sec } = fight(kind, 1, 0, 2, 8), d = SIM.BOSSES[kind].drop; assert.ok(won && sec > 25, `${kind} ${sec}`);
+    for (const id of ["p0", "p1"]) { assert.strictEqual(have(s.players[id], d), 3, kind + id); assert.strictEqual(s.players[id].beat[kind], 1); } assert.strictEqual(s.shots.length, 0);
+  }
+  const { s, p } = start(3); put(s, p, "saruniki"); p.inv = 1e9; bag(p, { banana: 1 }); wait(s, 20); assert.ok(SIM.use(s, "a", "s9")); const seen = new Set();
+  for (let i = 0; i < 4000; i++) { wait(s, 1, { right: i % 400 < 200, left: i % 400 >= 200 }); for (const m of s.mobs) assert.ok(Number.isFinite(m.x + m.y + m.vx) && m.x >= 0 && m.y >= 0 && m.x + m.w <= W * TILE && m.y + m.h <= H * TILE); for (const q of s.shots) assert.ok(Number.isFinite(q.x + q.y)); assert.ok(s.shots.length < 300); const b = s.mobs.find((m) => m.kind === "saruniki"); if (b) seen.add(b.move); }
+  assert.ok(seen.size > 3); const t = SIM.load(SIM.save(s)); wait(s, 300); wait(t, 300); assert.strictEqual(SIM.save(s), SIM.save(t));
+});
+test("ボス：だれもいなくなると帰り、呼び出しの道具が戻る。最後のボスは1回だけこらえる", () => {
+  const { s, p } = start(1); put(s, p, "nakamoto"); bag(p, { ticket: 1 }); wait(s, 20); assert.ok(SIM.use(s, "a", "s9")); assert.strictEqual(have(p, "ticket"), 0); SIM.teleport(p, s.home.x * TILE, s.home.y * TILE); p.inv = 1e9; wait(s, 1900); assert.ok(!s.mobs.some((m) => m.kind === "nakamoto")); assert.strictEqual(have(p, "ticket"), 1);
+  const q = start(1); put(q.s, q.p, "dorapa"); bag(q.p, { band: 1 }); q.p.inv = 1e9; wait(q.s, 20); SIM.use(q.s, "a", "s9"); const m = q.s.mobs.find((b) => b.kind === "dorapa"); let n = 0;
+  for (let i = 0; i < 9000 && q.s.mobs.includes(m); i++) { if (!m.safe) m.hp = 1; SIM.step(q.s, { a: { right: m.x > q.p.x, left: m.x < q.p.x, jump: i % 40 < 20, jumpPressed: i % 40 === 0 } }); n += q.s.events.filter((e) => e.type === "endure").length; } assert.strictEqual(n, 1); assert.strictEqual(q.p.beat.dorapa, 1);
+});
+test("世界のいちばん右下に置いたチェストにも、物を出し入れできる（マスの番号が6けた）", () => {
+  const { s, p } = start(1), x = W - 6, y = H - 4, i = idx(x, y); for (let a = x - 3; a <= x + 2; a++) { for (let b = y - 2; b <= y; b++) s.tiles[idx(a, b)] = T.AIR; s.tiles[idx(a, y + 1)] = T.ROCK; }
+  SIM.teleport(p, (x - 1) * TILE + 2, y * TILE + 1); bag(p, { chest: 1, stone: 10 }); assert.ok(SIM.place(s, "a", x, y, "chest")); assert.ok(i > 99999); const from = "s" + p.slots.findIndex((c) => c && c.k === "stone");
+  assert.ok(SIM.move(s, "a", from, `b${i}-0`, 10)); assert.strictEqual(have(p, "stone"), 0); assert.ok(SIM.move(s, "a", `b${i}-0`, from, 10)); assert.strictEqual(have(p, "stone"), 10);
 });

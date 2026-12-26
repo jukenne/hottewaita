@@ -2,9 +2,9 @@
 //  1) 放置部屋の形ごとに、だれもいないときの稼ぎ  2) 層ごとに、歩いて狩るときの稼ぎ
 const WD = require("../shared/world.js"), SIM = require("../shared/sim.js");
 const { T, idx, TILE, W } = WD;
-const CX = 40, CY = 30;
+const CX = 440, CY = 64;
 
-// 浅い層に、土で埋めた実験場を作って湧き石を置く
+// 草原の浅い層に、土で埋めた実験場を作って湧き石を置く
 function lab(seed, build, level) {
   const s = SIM.create(seed); SIM.join(s, "a");
   for (let y = CY - 12; y <= CY + 12; y++) for (let x = CX - 20; x <= CX + 20; x++) s.tiles[idx(x, y)] = T.SOIL;
@@ -37,8 +37,8 @@ function idle(name, minutes, seed) {
 const SETS = [["w0", "a0", "b0"], ["w1a", "a1", "b1"], ["w2a", "a2", "b2"], ["w3a", "a3", "b3"]];
 function hunt(layer, tier, minutes, seed, fromHome) {
   const s = SIM.create(seed), p = SIM.join(s, "a"), r = { seed: seed * 7 };
-  const top = layer ? WD.LAYERS[layer].top + 4 : 20, bottom = layer === 2 ? WD.H - 4 : WD.LAYERS[layer + 1].top - 4;
-  let c; do c = { x: 20 + Math.floor(WD.rng(r) * (W - 40)), y: top + Math.floor(WD.rng(r) * (bottom - top)) }; while (!WD.standable(s.tiles, c.x, c.y) || SIM.reachable(s, c.x, c.y, 9, 28).length < 25);   // せまい密室からは始めない
+  const top = layer ? WD.LAYERS[layer].top + 4 : 40, bottom = layer === 2 ? WD.H - 4 : WD.LAYERS[layer + 1].top - 4;
+  let c; do c = { x: 360 + Math.floor(WD.rng(r) * 240), y: top + Math.floor(WD.rng(r) * (bottom - top)) }; while (!WD.standable(s.tiles, c.x, c.y) || SIM.reachable(s, c.x, c.y, 9, 28).length < 25);   // せまい密室からは始めない
   if (fromHome) c = s.home;
   s.home = c; p.x = c.x * TILE + 2; p.y = c.y * TILE;
   [p.gear.weapon, p.gear.armor, p.gear.boots] = SETS[tier]; p.hp = SIM.stats(p).hp;

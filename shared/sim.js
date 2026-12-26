@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const WD = typeof module !== "undefined" ? require("./world.js") : root.HWWorld;
-  const { TILE, W, H, T, LAYERS, CORE_RANGE, layerAt, rng, idx, inside, get, isSolid, blocksPeople, isWall } = WD;
+  const { TILE, W, H, T, LAYERS, CORE_RANGE, BIOMES, layerAt, biomeAt, lvAt, rng, idx, inside, get, isSolid, blocksPeople, isWall } = WD;
 
   // ---- 調整する数字はここに集める ----
   const TUNE = {
@@ -15,7 +15,7 @@
     regrow: 54000,          // 掘った鉱石が復活するまで（15分）
     oreYield: 2,            // 鉱石1マスで採れる数
     pickNeed: { [T.IRON]: 1, [T.ORE]: 1, [T.YAMI]: 2, [T.HOSHI]: 3 },   // 掘るのに必要なつるはしの段階
-    touch: [0, 1, 2, 4],    // 層ごとの敵にふれたときの痛さ
+    touch: [0, 1, 2, 4, 6, 9],    // 敵のレベルごとの、ふれたときの痛さ
     invincible: 90, regen: 120, down: 90, warp: 60,
     // 自然湧き：人から near〜far 歩の床に湧く。人から lost マス離れたら消える
     field: { perMin: 26, max: 9, near: 9, far: 28, lost: 34, patience: 900, quietInLair: 0.25 },
@@ -32,13 +32,36 @@
     spawnGrow: 30,          // 湧いてから動き出すまで（この間は無害）
     trap: { dmg: 7, every: 30 },
     offlineMax: 480,        // 閉じている間の稼ぎは最大8時間ぶん
+    pace: 1,                // 装備と呼び出しの素材の量。1つの時代が長すぎる・短すぎるときは、ここだけ変える
+    local: 0.6,             // その土地だけの敵が湧く割合
+    boss: { sight: 40, roam: 30, patience: 1800, share: 0.6, core: 3 },   // 人を見失う距離(マス)／呼んだ場所から離れる距離(マス)／だれもいなくて帰るまで／1人増えるごとの体力の増え方／1人がもらう核の数
   };
   const MOBS = {
     slime: { name: "ねばスライム", hp: 14, w: 12, h: 10, drop: "neba" },
     jelly: { name: "しずくクラゲ", hp: 20, w: 12, h: 12, drop: "shizuku" },
     roller: { name: "いわころ", hp: 34, w: 13, h: 13, drop: "stone" },
     bat: { name: "かげコウモリ", hp: 16, w: 12, h: 10, drop: "hane" },
+    // 土地ごとの敵。ai は動き方（slime はねる / roller ころがる / jelly ただよう / bat 速く飛ぶ）、hop ははねる高さの倍率
+    saboten: { name: "とげサボテン", ai: "slime", hop: 1.25, hp: 18, w: 12, h: 13, drop: "toge" },
+    sasori: { name: "すなサソリ", ai: "roller", hp: 24, w: 13, h: 9, drop: "toge" },
+    yukidama: { name: "ゆきだま", ai: "roller", hp: 26, w: 13, h: 13, drop: "koori" },
+    tsurara: { name: "つららバット", ai: "bat", hp: 15, w: 12, h: 10, drop: "koori" },
+    magma: { name: "マグマスライム", ai: "slime", hp: 24, w: 12, h: 10, drop: "honoo" },
+    hinotama: { name: "ひのたま", ai: "bat", hp: 17, w: 11, h: 11, drop: "honoo" },
+    tobinasu: { name: "とびナス", ai: "slime", hop: 1.6, hp: 24, w: 11, h: 13, drop: "nasu" },
+    obake: { name: "おばけナス", ai: "jelly", hp: 28, w: 12, h: 13, drop: "nasu" },
   };
+  // ボス。biome の土地で call のアイテムを使うと現れ、倒すと戦った全員が drop（核）を手に入れる。核がないと、次の時代の装備は作れない。
+  // moves を順番にくり返す。どの技も「予告 → 技 → すき」の順。体力が半分になると rage（速く、弾が多く）になる
+  const BOSSES = {
+    nakamoto: { name: "蒙古タンメン中本野菜抜き", era: 1, biome: 1, call: "ticket", drop: "kara", hp: 2100, dmg: 3, w: 38, h: 40, speed: 0.9, moves: ["leap", "aim", "leap", "rain"], shot: "soup", come: "「野菜抜き…？ 何もないですよ…？」", down: "どんぶりは空になった。ごちそうさま！" },
+    hanabishi: { name: "花火師", era: 2, biome: 2, call: "hanabi", drop: "tane", hp: 6200, dmg: 5, w: 28, h: 48, speed: 1.3, moves: ["fire", "dash", "aim", "fire", "ring"], shot: "spark", come: "「なんか面白いことしようぜ」", down: "「ハハッ、いい花火だったな！」" },
+    tamori: { name: "タモリくらぶ", era: 3, biome: 3, call: "pad", drop: "ikari", hp: 15000, dmg: 8, w: 28, h: 48, speed: 1.4, moves: ["aim", "dash", "leap", "rain", "dash"], shot: "pad", come: "「いまの、当たってただろ!!」", down: "「…ふう。まあ、いいよ。また泊まりに来な」" },
+    ikoan: { name: "いこあん", era: 4, biome: -1, layer: 2, call: "letter", drop: "megane", hp: 24000, dmg: 10, w: 26, h: 50, speed: 1.2, moves: ["blink", "aim", "blink", "ring", "aim"], shot: "word", come: "「行けたら行く、って言ったのに…」", down: "「…また誘ってくれてもいいけど」" },
+    saruniki: { name: "さるにき", era: 4, biome: 4, call: "banana", drop: "gameki", hp: 27000, dmg: 11, w: 32, h: 46, speed: 1.6, moves: ["leap", "leap", "rain", "dash", "call"], shot: "rock", come: "「わかってるよな？」", down: "「後輩の同期なら、俺の後輩や！」" },
+    dorapa: { name: "ドラパイシヘンジン", era: 5, biome: 4, call: "band", drop: "scarf", hp: 52000, dmg: 13, w: 88, h: 60, size: 128, fly: true, endure: true, speed: 1.6, moves: ["dash", "rain", "aim", "dash", "ring", "leap"], shot: "wave", come: "最高のコンビが、巨大化して現れた！", down: "こらえきれなかった…！" },
+  };
+  for (const k in BOSSES) MOBS[k] = { ...BOSSES[k], boss: true };
   // 持ち物になるもの全部（装備は GEAR）。desc は画面の説明に出る
   const MATERIALS = {
     soil: { name: "土", desc: "掘ると手に入る。そのまま置けるほか、足場や作業台の材料になる。" },
@@ -53,6 +76,22 @@
     iron: { name: "鉄", desc: "浅い土の下のほうと、しめった洞窟にある灰色の鉱石。掘るには銅のつるはしが必要。" },
     hane: { name: "かげの羽", desc: "ふかい闇のかげコウモリが落とす。軽くて強い装備やおまもりの材料。" },
     hoshi: { name: "ほしのかけら", desc: "ふかい闇のいちばん底で光る鉱石。掘るには やみのつるはしが必要。" },
+    toge: { name: "かたいトゲ", desc: "かわきの砂漠の敵が落とす。" },
+    koori: { name: "とけない氷", desc: "しずかな雪原の敵が落とす。" },
+    honoo: { name: "ほのおの芯", desc: "火の山の敵が落とす。" },
+    nasu: { name: "つやつやナス", desc: "ナス畑の敵が落とす。" },
+    kara: { name: "からみその核", desc: "砂漠のボス「蒙古タンメン中本野菜抜き」を倒すと手に入る。ひかりの装備に欠かせない。" },
+    tane: { name: "花火師の火だね", desc: "雪原のボス「花火師」を倒すと手に入る。やみの装備に欠かせない。" },
+    ikari: { name: "いかりの核", desc: "火の山のボス「タモリくらぶ」を倒すと手に入る。ほしの装備に欠かせない。" },
+    megane: { name: "早口のメガネ", desc: "ボス「いこあん」を倒すと手に入る。最後のボスを呼ぶのに使う。" },
+    gameki: { name: "さるにきのゲーム機", desc: "ナス畑のボス「さるにき」を倒すと手に入る。最後のボスを呼ぶのに使う。" },
+    scarf: { name: "こだわりのスカーフ", desc: "最後のボス「ドラパイシヘンジン」を倒した証。" },
+    ticket: { name: "野菜抜きの食券", desc: "かわきの砂漠の地上で使うと、ボス「蒙古タンメン中本野菜抜き」が現れる。" },
+    hanabi: { name: "特大の花火玉", desc: "しずかな雪原の地上で使うと、ボス「花火師」が現れる。" },
+    pad: { name: "運負けのコントローラー", desc: "火の山の地上で使うと、ボス「タモリくらぶ」が現れる。" },
+    letter: { name: "あそびのおさそい", desc: "ふかい闇（どの土地でもよい）で使うと、ボス「いこあん」が現れる。" },
+    banana: { name: "金のバナナ", desc: "ナス畑の地上で使うと、ボス「さるにき」が現れる。" },
+    band: { name: "巨大化のバンド", desc: "ナス畑の地上で使うと、最後のボス「ドラパイシヘンジン」が現れる。" },
     ladder: { name: "はしご", desc: "ジャンプのキーでのぼり、S でおりる。キーをはなすと止まる。" },
     torch: { name: "たいまつ", desc: "まわりを明るく見せる。どこにでも置ける。" },
     bomb: { name: "ばくだん", desc: "置くと1.5秒で爆発し、まわりの土・岩・鉱石をまとめて掘る。敵にも当たる。人と建物は無傷。" },
@@ -87,7 +126,9 @@
     woodwall: { tile: T.WOODWALL }, stonewall: { tile: T.STONEWALL }, door: { tile: T.DOOR }, chest: { tile: T.CHEST, floor: true }, ichest: { tile: T.ICHEST, floor: true }, cot: { tile: T.COT, floor: true },
     lantern: { tile: T.LANTERN }, table: { tile: T.TABLE, floor: true }, chair: { tile: T.CHAIR, floor: true }, flower: { tile: T.FLOWER, floor: true },
   };
-  const USE = { potion: 1, horn: 1 };   // 手に持って右クリックで使う物
+  const USE = { potion: 1, horn: 1 }, CALLS = {};   // CALLS は、呼び出しアイテム → ボス
+  for (const k in BOSSES) { CALLS[BOSSES[k].call] = k; USE[BOSSES[k].call] = 1; }
+    // 手に持って右クリックで使う物
   // 道具の作り方。hand は手で作れる。それ以外と装備は、作業台の近くでだけ作れる。group は作る画面の分け方（なければ道具）
   const MAKE = {
     plat: { cost: { soil: 4 }, n: 8, hand: true },
@@ -100,6 +141,13 @@
     potion: { cost: { shizuku: 4, neba: 6 }, n: 2 },
     bomb: { cost: { iron: 1, neba: 6 }, n: 2 },
     horn: { cost: { neba: 40, shizuku: 10, wood: 2 } },
+    // ボスの呼び出し。main はその素材を拾うまで「???」
+    ticket: { cost: { copper: 20, iron: 16, toge: 30 }, main: "toge", group: "boss" },
+    hanabi: { cost: { hikari: 20, iron: 20, koori: 50 }, main: "koori", group: "boss" },
+    pad: { cost: { yami: 24, hane: 16, honoo: 80 }, main: "honoo", group: "boss" },
+    letter: { cost: { hoshi: 20, hane: 30, nasu: 40 }, main: "hoshi", group: "boss" },
+    banana: { cost: { hoshi: 20, honoo: 40, nasu: 80 }, main: "nasu", group: "boss" },
+    band: { cost: { megane: 3, gameki: 3, hoshi: 30, yami: 30 }, main: "megane", group: "boss" },
     plank: { cost: { wood: 1 }, n: 4, hand: true, group: "build" },
     brick: { cost: { stone: 2 }, n: 4, group: "build" },
     clay: { cost: { soil: 4 }, n: 4, group: "build" },
@@ -127,39 +175,46 @@
   const SLOTS = { weapon: "武器", pick: "つるはし", armor: "よろい", boots: "くつ", charm: "おまもり" };
   const GEAR = {
     w0: { slot: "weapon", tier: 0, name: "木のスコップ", atk: 9, range: 30, interval: 32, targets: 2 },
-    w1a: { slot: "weapon", tier: 1, main: "copper", name: "銅のつるぎ", desc: "強くて素直", atk: 17, range: 34, interval: 28, targets: 2, cost: { copper: 8, neba: 8 } },
-    w1b: { slot: "weapon", tier: 1, main: "copper", name: "銅のやり", desc: "遠くまで届き、まとめて突く", atk: 14, range: 54, interval: 34, targets: 4, cost: { copper: 8, stone: 10 } },
-    w2a: { slot: "weapon", tier: 2, main: "hikari", name: "ひかりの剣", desc: "すばやく斬る", atk: 27, range: 40, interval: 20, targets: 3, cost: { hikari: 10, shizuku: 10, neba: 30 } },
-    w2b: { slot: "weapon", tier: 2, main: "hikari", name: "ひかりのハンマー", desc: "おそいけど、群れをまとめてたたく", atk: 48, range: 48, interval: 42, targets: 7, cost: { hikari: 10, stone: 50, neba: 30 } },
-    w3a: { slot: "weapon", tier: 3, main: "yami", name: "やみの双剣", desc: "目にもとまらぬ連続斬り", atk: 38, range: 44, interval: 11, targets: 3, cost: { yami: 14, hikari: 10, shizuku: 60 } },
-    w3b: { slot: "weapon", tier: 3, main: "yami", name: "やみの大鎌", desc: "まわりを広くなぎはらう", atk: 72, range: 66, interval: 32, targets: 9, cost: { yami: 14, shizuku: 40, neba: 120 } },
-    w2c: { slot: "weapon", tier: 2, main: "iron", name: "鉄のランス", desc: "とても遠くまで届く", atk: 34, range: 74, interval: 34, targets: 5, cost: { iron: 12, wood: 10, neba: 30 } },
-    w4a: { slot: "weapon", tier: 4, main: "hoshi", name: "ほしの剣", desc: "流れ星のような連続斬り", atk: 62, range: 56, interval: 11, targets: 4, cost: { hoshi: 10, hane: 40, shizuku: 80 } },
-    w4b: { slot: "weapon", tier: 4, main: "hoshi", name: "ほしの大槌", desc: "画面の敵をまとめてふきとばす", atk: 150, range: 84, interval: 32, targets: 14, cost: { hoshi: 10, iron: 20, stone: 120 } },
+    w1a: { slot: "weapon", tier: 1, main: "copper", name: "銅のつるぎ", desc: "強くて素直", atk: 17, range: 34, interval: 28, targets: 2, cost: { copper: 20, neba: 20 } },
+    w1b: { slot: "weapon", tier: 1, main: "copper", name: "銅のやり", desc: "遠くまで届き、まとめて突く", atk: 14, range: 54, interval: 34, targets: 4, cost: { copper: 20, stone: 24 } },
+    w2a: { slot: "weapon", tier: 2, main: "hikari", name: "ひかりの剣", desc: "すばやく斬る", atk: 27, range: 40, interval: 20, targets: 3, cost: { kara: 2, hikari: 28, shizuku: 30, neba: 80 } },
+    w2b: { slot: "weapon", tier: 2, main: "hikari", name: "ひかりのハンマー", desc: "おそいけど、群れをまとめてたたく", atk: 48, range: 48, interval: 42, targets: 7, cost: { kara: 2, hikari: 28, stone: 90, neba: 80 } },
+    w3a: { slot: "weapon", tier: 3, main: "yami", name: "やみの双剣", desc: "目にもとまらぬ連続斬り", atk: 38, range: 44, interval: 11, targets: 3, cost: { tane: 2, yami: 36, koori: 40, shizuku: 160 } },
+    w3b: { slot: "weapon", tier: 3, main: "yami", name: "やみの大鎌", desc: "まわりを広くなぎはらう", atk: 72, range: 66, interval: 32, targets: 9, cost: { tane: 2, yami: 36, koori: 40, neba: 320 } },
+    w2c: { slot: "weapon", tier: 2, main: "iron", name: "鉄のランス", desc: "とても遠くまで届く", atk: 34, range: 74, interval: 34, targets: 5, cost: { kara: 1, iron: 36, wood: 30, toge: 30 } },
+    w4a: { slot: "weapon", tier: 4, main: "hoshi", name: "ほしの剣", desc: "流れ星のような連続斬り", atk: 62, range: 56, interval: 11, targets: 4, cost: { ikari: 2, hoshi: 40, hane: 60, shizuku: 300 } },
+    w4b: { slot: "weapon", tier: 4, main: "hoshi", name: "ほしの大槌", desc: "画面の敵をまとめてふきとばす", atk: 150, range: 84, interval: 32, targets: 14, cost: { ikari: 2, hoshi: 40, iron: 60, honoo: 80 } },
     p0: { slot: "pick", tier: 0, name: "木のつるはし", dig: 1 },
-    p1: { slot: "pick", tier: 1, main: "copper", name: "銅のつるはし", desc: "ひかり石が掘れる", dig: 1.6, cost: { copper: 6, neba: 6 } },
-    p2: { slot: "pick", tier: 2, main: "hikari", name: "ひかりのつるはし", desc: "やみ水晶が掘れる", dig: 2.7, cost: { hikari: 8, stone: 30 } },
-    p3: { slot: "pick", tier: 3, main: "yami", name: "やみのつるはし", desc: "なんでもサクサク", dig: 4.5, cost: { yami: 10, stone: 80 } },
-    p4: { slot: "pick", tier: 4, main: "hoshi", name: "ほしのつるはし", desc: "ふれたそばから掘れていく", dig: 8, cost: { hoshi: 8, iron: 15 } },
+    p1: { slot: "pick", tier: 1, main: "copper", name: "銅のつるはし", desc: "ひかり石が掘れる", dig: 1.6, cost: { copper: 14, neba: 15 } },
+    p2: { slot: "pick", tier: 2, main: "hikari", name: "ひかりのつるはし", desc: "やみ水晶が掘れる", dig: 2.7, cost: { kara: 1, hikari: 24, stone: 60 } },
+    p3: { slot: "pick", tier: 3, main: "yami", name: "やみのつるはし", desc: "なんでもサクサク", dig: 4.5, cost: { tane: 1, yami: 30, stone: 150 } },
+    p4: { slot: "pick", tier: 4, main: "hoshi", name: "ほしのつるはし", desc: "ふれたそばから掘れていく", dig: 8, cost: { ikari: 1, hoshi: 32, iron: 50 } },
     a0: { slot: "armor", tier: 0, name: "ぬのの服", hp: 8 },
-    a1: { slot: "armor", tier: 1, main: "copper", name: "銅のよろい", desc: "", hp: 12, cost: { copper: 10, neba: 12 } },
-    a2: { slot: "armor", tier: 2, main: "hikari", name: "ひかりのよろい", desc: "", hp: 18, cost: { hikari: 12, neba: 50 } },
-    a3: { slot: "armor", tier: 3, main: "yami", name: "やみのよろい", desc: "", hp: 28, cost: { yami: 16, neba: 150 } },
-    a4: { slot: "armor", tier: 4, main: "hoshi", name: "ほしのよろい", desc: "", hp: 44, cost: { hoshi: 12, neba: 200, iron: 10 } },
+    a1: { slot: "armor", tier: 1, main: "copper", name: "銅のよろい", desc: "", hp: 12, cost: { copper: 24, neba: 30 } },
+    a2: { slot: "armor", tier: 2, main: "hikari", name: "ひかりのよろい", desc: "", hp: 18, cost: { kara: 1, hikari: 34, neba: 150 } },
+    a3: { slot: "armor", tier: 3, main: "yami", name: "やみのよろい", desc: "", hp: 28, cost: { tane: 1, yami: 44, neba: 400 } },
+    a4: { slot: "armor", tier: 4, main: "hoshi", name: "ほしのよろい", desc: "", hp: 44, cost: { ikari: 1, hoshi: 48, neba: 600, iron: 30 } },
     b0: { slot: "boots", tier: 0, name: "ふつうのくつ", run: 1, jump: 1, airJumps: 0 },
-    b1: { slot: "boots", tier: 1, main: "copper", name: "銅のくつ", desc: "", run: 1.12, jump: 1.06, airJumps: 0, cost: { copper: 6, neba: 15 } },
-    b2: { slot: "boots", tier: 2, main: "hikari", name: "ひかりのくつ", desc: "空中でもう1回ジャンプ", run: 1.2, jump: 1.06, airJumps: 1, cost: { hikari: 8, shizuku: 15 } },
-    b3: { slot: "boots", tier: 3, main: "yami", name: "やみのくつ", desc: "空中でもう2回ジャンプ", run: 1.35, jump: 1.12, airJumps: 2, cost: { yami: 12, shizuku: 60 } },
-    b4: { slot: "boots", tier: 4, main: "hoshi", name: "ほしのくつ", desc: "空中でもう3回ジャンプ", run: 1.5, jump: 1.18, airJumps: 3, cost: { hoshi: 8, hane: 40 } },
+    b1: { slot: "boots", tier: 1, main: "copper", name: "銅のくつ", desc: "", run: 1.12, jump: 1.06, airJumps: 0, cost: { copper: 14, neba: 30 } },
+    b2: { slot: "boots", tier: 2, main: "hikari", name: "ひかりのくつ", desc: "空中でもう1回ジャンプ", run: 1.2, jump: 1.06, airJumps: 1, cost: { kara: 1, hikari: 24, shizuku: 40 } },
+    b3: { slot: "boots", tier: 3, main: "yami", name: "やみのくつ", desc: "空中でもう2回ジャンプ", run: 1.35, jump: 1.12, airJumps: 2, cost: { tane: 1, yami: 32, shizuku: 150 } },
+    b4: { slot: "boots", tier: 4, main: "hoshi", name: "ほしのくつ", desc: "空中でもう3回ジャンプ", run: 1.5, jump: 1.18, airJumps: 3, cost: { ikari: 1, hoshi: 32, hane: 50 } },
     // おまもり：付けておくだけで効く。性格のちがう効き目から1つ選ぶ
     m0: { slot: "charm", tier: 0, name: "ただのひも", desc: "気持ちだけ。まだ何も起きない" },
-    m1a: { slot: "charm", tier: 1, main: "iron", name: "じしゃくのおまもり", desc: "落ちている物を、2倍以上遠くから引き寄せる", magnet: 110, cost: { iron: 6, neba: 20 } },
-    m2a: { slot: "charm", tier: 2, main: "hikari", name: "いやしのおまもり", desc: "体力の回復が3倍はやくなる", regen: 40, cost: { hikari: 6, shizuku: 30 } },
-    m2b: { slot: "charm", tier: 2, main: "iron", name: "ほりだしのおまもり", desc: "鉱石と木材が1マスにつき1こ多く採れる", luck: 1, cost: { iron: 12, hikari: 4, stone: 40 } },
-    m3a: { slot: "charm", tier: 3, main: "hane", name: "大湧きのおまもり", desc: "15体たおすだけで大湧きが来る", waveKills: 15, cost: { hane: 24, neba: 100 } },
-    m3b: { slot: "charm", tier: 3, main: "hane", name: "たたかいのおまもり", desc: "攻撃の強さが1.3倍になる", power: 1.3, cost: { hane: 24, yami: 8 } },
-    m4a: { slot: "charm", tier: 4, main: "hoshi", name: "ほしのおまもり", desc: "引き寄せ・回復・攻撃1.2倍が、ぜんぶ付く", magnet: 110, regen: 60, power: 1.2, cost: { hoshi: 8, hane: 60 } },
+    m1a: { slot: "charm", tier: 1, main: "iron", name: "じしゃくのおまもり", desc: "落ちている物を、2倍以上遠くから引き寄せる", magnet: 110, cost: { iron: 14, neba: 40 } },
+    m2a: { slot: "charm", tier: 2, main: "hikari", name: "いやしのおまもり", desc: "体力の回復が3倍はやくなる", regen: 40, cost: { kara: 1, hikari: 16, koori: 30 } },
+    m2b: { slot: "charm", tier: 2, main: "iron", name: "ほりだしのおまもり", desc: "鉱石と木材が1マスにつき1こ多く採れる", luck: 1, cost: { kara: 1, iron: 30, hikari: 16 } },
+    m3a: { slot: "charm", tier: 3, main: "hane", name: "大湧きのおまもり", desc: "15体たおすだけで大湧きが来る", waveKills: 15, cost: { tane: 1, hane: 40, neba: 300 } },
+    m3b: { slot: "charm", tier: 3, main: "hane", name: "たたかいのおまもり", desc: "攻撃の強さが1.3倍になる", power: 1.3, cost: { tane: 1, hane: 40, honoo: 60 } },
+    m4a: { slot: "charm", tier: 4, main: "hoshi", name: "ほしのおまもり", desc: "引き寄せ・回復・攻撃1.2倍が、ぜんぶ付く", magnet: 110, regen: 60, power: 1.2, cost: { ikari: 1, hoshi: 32, hane: 60 } },
+    m4b: { slot: "charm", tier: 4, main: "megane", name: "早口のおまもり", desc: "攻撃が1.35倍すばやくなる", haste: 1.35, cost: { megane: 2, hoshi: 30, nasu: 60 } },
+    m4c: { slot: "charm", tier: 4, main: "gameki", name: "強運のおまもり", desc: "鉱石が1マスにつき2こ多く採れ、敵の素材も1.5倍", luck: 2, loot: 1.5, cost: { gameki: 2, hoshi: 30, nasu: 60 } },
+    m4d: { slot: "charm", tier: 4, main: "scarf", name: "ナス畑のあかし", desc: "最後のボスを倒した証。攻撃1.5倍・すばやさ1.2倍・引き寄せ・回復が、ぜんぶ付く", magnet: 130, regen: 40, power: 1.5, haste: 1.2, cost: { scarf: 3, hoshi: 60, nasu: 120 } },
   };
+
+  // 素材の量を pace でまとめて増減する（ボスの核の数は変えない）
+  const CORES = Object.values(BOSSES).map((b) => b.drop);
+  for (const r of [...Object.values(GEAR), ...Object.values(MAKE).filter((m) => m.group === "boss")]) for (const k in r.cost || {}) if (!CORES.includes(k)) r.cost[k] = Math.max(1, Math.round(r.cost[k] * TUNE.pace));
 
   function newPlayer(home) {
     return {
@@ -167,6 +222,7 @@
       hp: GEAR.a0.hp, inv: 0, regen: 0, down: 0, cool: 0, airJumps: 0, swing: 0, dig: null, buffer: 0, coyote: 0, warp: 0,
       slots: new Array(TUNE.hotbar + TUNE.bag).fill(null),   // 0〜8 が手持ち、9〜38 が持ち物。中身は { k: 種類, n: 数 }
       gear: { weapon: "w0", pick: "p0", armor: "a0", boots: "b0", charm: "m0" }, bed: null, found: {},   // found は拾ったことのある素材
+      beat: {},   // ボスを倒した回数
       did: {},   // 作った・置いたことのある物（目標の判定に使う）
       unlocked: false, deepest: 0, fieldAcc: 0.8, gauge: 0, wave: 0, waves: 0, kills: 0, collected: 0,
     };
@@ -179,7 +235,7 @@
 
   function create(seed) {
     const g = WD.generate(seed);
-    return { version: 7, world: seed, seed, time: 0, tiles: g.tiles, ground: g.ground, home: g.home, players: {}, lairs: {}, mobs: [], drops: [], regrow: [], away: {}, chests: {}, bombs: [], nextId: 1, events: [] };
+    return { version: 8, world: seed, seed, time: 0, tiles: g.tiles, ground: g.ground, home: g.home, players: {}, lairs: {}, mobs: [], drops: [], regrow: [], away: {}, chests: {}, bombs: [], shots: [], nextId: 1, events: [] };
   }
   // 参加する／抜ける。抜けた人は away に移し、敵に狙われず、まわりに敵も湧かなくなる（放置部屋は動き続ける）
   function join(s, id) {
@@ -200,7 +256,7 @@
   const stats = (p) => {
     const w = GEAR[p.gear.weapon], b = GEAR[p.gear.boots], c = GEAR[p.gear.charm];
     return {
-      atk: Math.round(w.atk * (c.power || 1)), magnet: c.magnet || TUNE.drop.magnet, regen: c.regen || TUNE.regen, luck: c.luck || 0, waveKills: c.waveKills || TUNE.waveKills, range: w.range, tall: 14 + w.range * 0.22, interval: w.interval, targets: w.targets,
+      atk: Math.round(w.atk * (c.power || 1)), magnet: c.magnet || TUNE.drop.magnet, regen: c.regen || TUNE.regen, luck: c.luck || 0, waveKills: c.waveKills || TUNE.waveKills, loot: c.loot || 1, range: w.range, tall: 14 + w.range * 0.22, interval: Math.max(1, Math.round(w.interval / (c.haste || 1))), targets: w.targets,
       run: TUNE.run * b.run, jump: TUNE.jump * b.jump, airJumps: b.airJumps, hp: GEAR[p.gear.armor].hp, dig: GEAR[p.gear.pick].dig,
     };
   };
@@ -239,7 +295,7 @@
 
   // 枠の呼び名：s0〜s38 手持ちと持ち物 ／ c0〜 湧き石の箱（自分の部屋にいるときだけ） ／ b1234-0〜 チェスト（マスの番号-枠。近くにいるときだけ） ／ w-weapon など 身につけている所
   function spot(s, id, ref) {
-    const p = s.players[id], m = /^([sc])(\d{1,2})$/.exec(ref), w = /^w-(\w+)$/.exec(ref), b = /^b(\d{1,5})-(\d{1,2})$/.exec(ref);
+    const p = s.players[id], m = /^([sc])(\d{1,2})$/.exec(ref), w = /^w-(\w+)$/.exec(ref), b = /^b(\d{1,6})-(\d{1,2})$/.exec(ref);
     if (!p) return null;
     if (w) return Object.hasOwn(SLOTS, w[1]) ? { worn: w[1], get: () => ({ k: p.gear[w[1]], n: 1 }) } : null;
     if (b) { const list = boxNear(s, id, Number(b[1])), i = Number(b[2]); return list && i < list.length ? { list, i, max: maxStack, get: () => list[i], set: (v) => { list[i] = v; } } : null; }
@@ -310,6 +366,7 @@
     const p = s.players[id], c = at(s, id, ref);
     if (!c || p.down || !/^s\d/.test(ref) || !Object.hasOwn(USE, c.k)) return false;
     if (c.k === "potion") { const max = stats(p).hp; if (p.hp >= max) return false; p.hp = Math.min(max, p.hp + TUNE.potion); }
+    else if (CALLS[c.k]) { if (callProblem(s, id, c.k)) return false; callBoss(s, id, CALLS[c.k]); }
     else { if (p.wave) return false; startWave(s, p); }
     take(p, c.k, 1, Number(ref.slice(1)));
     s.events.push({ type: "use", k: c.k, x: p.x, y: p.y });
@@ -558,9 +615,7 @@
       s.events.push({ type: "boom", x: b.x, y: b.y });
       for (const m of s.mobs) {
         if (m.grow || m.hp <= 0 || Math.hypot(m.x + m.w / 2 - (b.x + 0.5) * TILE, m.y + m.h / 2 - (b.y + 0.5) * TILE) > B.hit * TILE) continue;
-        m.hp -= B.dmg; m.hurt = 10;
-        s.events.push({ type: "hit", x: m.x + m.w / 2, y: m.y, dmg: B.dmg });
-        if (m.hp <= 0 && p) kill(s, p, m);
+        strike(s, p, b.by, m, B.dmg);
       }
       tag(s, from, b.by);
     }
@@ -578,7 +633,7 @@
   }
 
   function kill(s, p, m) {
-    const def = MOBS[m.kind], waving = p.wave > 0, n = (waving ? 2 : 1) * m.lv;   // 深い層の敵ほど素材を多く落とす
+    const def = MOBS[m.kind], waving = p.wave > 0, n = Math.round((waving ? 2 : 1) * m.lv * stats(p).loot);   // 深い層の敵ほど素材を多く落とす
     drop(s, def.drop, n, m.x + m.w / 2, m.y + m.h / 2, (rng(s) - 0.5) * 2, -2.5);
     p.kills++;
     s.events.push({ type: "kill", kind: m.kind, x: m.x + m.w / 2, y: m.y + m.h / 2, drop: def.drop, n });
@@ -663,18 +718,16 @@
     if (p.cool > 0) p.cool--;
     else {
       const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
-      const near = s.mobs.filter((m) => !m.grow && Math.abs(m.x + m.w / 2 - cx) < st.range + m.w / 2 && Math.abs(m.y + m.h / 2 - cy) < st.tall)
-        .sort((a, b) => Math.abs(a.x + a.w / 2 - cx) - Math.abs(b.x + b.w / 2 - cx)).slice(0, st.targets);
+      const near = s.mobs.filter((m) => !m.grow && Math.abs(m.x + m.w / 2 - cx) < st.range + m.w / 2 && Math.abs(m.y + m.h / 2 - cy) < st.tall + (MOBS[m.kind].boss ? m.h / 2 : 0))
+        .sort((a, b) => (MOBS[b.kind].boss ? 1 : 0) - (MOBS[a.kind].boss ? 1 : 0) || Math.abs(a.x + a.w / 2 - cx) - Math.abs(b.x + b.w / 2 - cx)).slice(0, st.targets);   // ボスは、必ず当てる中に入れる
       if (near.length) {
         p.cool = st.interval; p.swing = 10;
         if (!want) p.dir = near[0].x + near[0].w / 2 >= cx ? 1 : -1;
         s.events.push({ type: "swing", x: cx, y: cy, dir: p.dir, range: st.range, n: near.length });
         for (const m of near) {
           const dmg = Math.max(1, Math.round(st.atk * (0.85 + rng(s) * 0.3)));
-          m.hp -= dmg; m.hurt = 10; m.angry = 240;
-          m.vx = Math.sign(m.x + m.w / 2 - cx || 1) * 1.6; if (m.kind === "slime") m.vy = -1.2;
-          s.events.push({ type: "hit", x: m.x + m.w / 2, y: m.y, dmg });
-          if (m.hp <= 0) kill(s, p, m);
+          if (!MOBS[m.kind].boss) { m.angry = 240; m.vx = Math.sign(m.x + m.w / 2 - cx || 1) * 1.6; if (aiOf(m) === "slime") m.vy = -1.2; }
+          strike(s, p, id, m, dmg);
         }
         s.mobs = s.mobs.filter((m) => m.hp > 0);
       }
@@ -682,15 +735,143 @@
 
     if (p.inv) p.inv--;
     else {
-      const m = s.mobs.find((q) => !q.grow && !q.hurt && overlap(p, q));
+      const m = s.mobs.find((q) => !q.grow && (MOBS[q.kind].boss ? !q.safe : !q.hurt) && overlap(p, q));
       if (m) {
-        p.hp -= TUNE.touch[m.lv]; p.inv = TUNE.invincible; p.regen = 0;
-        p.vy = -2.5; p.vx = Math.sign(p.x - m.x || 1) * 3;
-        s.events.push({ type: "ouch", x: p.x, y: p.y, vx: p.vx, vy: p.vy });
-        if (p.hp <= 0) { p.down = TUNE.down; p.dig = null; s.events.push({ type: "down" }); }
+        hurt(s, p, MOBS[m.kind].dmg || TUNE.touch[m.lv], p.x + p.w / 2 - m.x - m.w / 2);
       }
     }
     if (p.hp < st.hp && ++p.regen >= st.regen) { p.regen = 0; p.hp++; }
+  }
+
+  // 人が痛い目にあう。dir はとばされる向き
+  function hurt(s, p, dmg, dir) {
+    p.hp -= dmg; p.inv = TUNE.invincible; p.regen = 0;
+    p.vy = -2.5; p.vx = Math.sign(dir || 1) * 3;
+    s.events.push({ type: "ouch", x: p.x, y: p.y, vx: p.vx, vy: p.vy });
+    if (p.hp <= 0) { p.down = TUNE.down; p.dig = null; s.events.push({ type: "down" }); }
+  }
+  // 敵にダメージ。ボスは、だれが戦ったかを覚えておく（核を全員に配るため）
+  function strike(s, p, id, m, dmg) {
+    const def = MOBS[m.kind];
+    if (def.boss) { if (m.safe || m.hp <= 0) return; m.by[id] = 1; }
+    m.hp -= dmg; m.hurt = 10;
+    s.events.push({ type: "hit", x: m.x + m.w / 2, y: m.y + (def.boss ? m.h * 0.3 : 0), dmg });
+    if (m.hp > 0) return;
+    if (def.endure && !m.endured) { m.hp = Math.round(m.maxHp * 0.12); m.endured = true; m.safe = 120; s.events.push({ type: "endure", x: m.x + m.w / 2, y: m.y }); return; }   // 1回だけ「こらえる」
+    if (def.boss) bossDown(s, m); else if (p) kill(s, p, m);
+  }
+
+  // ---- ボス ----
+  // 呼べない理由。呼べるなら ""
+  function callProblem(s, id, k) {
+    const p = s.players[id], def = BOSSES[CALLS[k]], x = tileX(p), y = tileY(p);
+    if (def.layer !== undefined && layerAt(y) !== def.layer) return `「${LAYERS[def.layer].name}」で使おう`;
+    if (def.biome >= 0 && (biomeAt(x, y) !== def.biome || y > s.ground[Math.max(0, Math.min(W - 1, x))] + 3)) return `「${BIOMES[def.biome].name}」の地上で使おう`;
+    if (s.mobs.some((m) => MOBS[m.kind].boss && (m.kind === CALLS[k] || Math.hypot(m.x - p.x, m.y - p.y) < 60 * TILE))) return "もうボスが来ている";
+    return "";
+  }
+  const alive = (s, m, far) => Object.entries(s.players).filter(([, p]) => !p.down && Math.hypot(p.x - m.x - m.w / 2, p.y - m.y - m.h / 2) < far * TILE);
+  function callBoss(s, id, kind) {
+    const p = s.players[id], def = BOSSES[kind], x = Math.max(TILE, Math.min((W - 1) * TILE - def.w, p.x + 6 - def.w / 2 + p.dir * 130)), m = { id: s.nextId++, kind, lv: Math.min(5, def.era), lair: null, x, y: p.y + p.h - def.h - 90, w: def.w, h: def.h, vx: 0, vy: 0, dir: -p.dir, grow: 90, hurt: 0, angry: 0, spike: 0, wait: 0, ground: false,
+      act: "walk", move: "", t: 0, n: 0, tx: 0, ty: 0, safe: 0, away: 0, by: {}, from: id, hx: x };
+    m.maxHp = m.hp = Math.round(def.hp * (1 + TUNE.boss.share * Math.max(0, alive(s, m, TUNE.boss.sight).length - 1)));
+    s.mobs.push(m);
+    s.events.push({ type: "bossCome", kind, x: p.x, y: p.y });
+  }
+  function bossDown(s, m) {
+    const def = BOSSES[m.kind], ids = new Set([...Object.keys(m.by), ...alive(s, m, TUNE.boss.sight).map(([id]) => id)]), names = [];
+    for (const id of ids) {
+      const p = s.players[id];
+      if (!p) continue;
+      const from = s.events.length, left = gain(s, p, def.drop, TUNE.boss.core);
+      if (left) drop(s, def.drop, left, p.x + 6, p.y);
+      p.beat[m.kind] = (p.beat[m.kind] || 0) + 1;
+      s.events.push({ type: "prize", k: def.drop, n: TUNE.boss.core, kind: m.kind, x: p.x, y: p.y });
+      tag(s, from, id);
+      names.push(p.name || "");
+    }
+    s.shots = [];
+    s.events.push({ type: "bossDown", kind: m.kind, x: m.x + m.w / 2, y: m.y + m.h / 2, names });
+  }
+  const shoot = (s, m, x, y, vx, vy, o) => { if (s.shots.length < 120) s.shots.push({ id: s.nextId++, k: BOSSES[m.kind].shot, x, y, vx, vy, g: 0, wait: 0, life: 200, dmg: Math.max(1, Math.round(BOSSES[m.kind].dmg * 0.7)), ...o }); };
+  const ring = (s, m, x, y, n, v, o) => { const a = rng(s) * 6.28; for (let i = 0; i < n; i++) shoot(s, m, x, y, Math.cos(a + i / n * 6.283) * v, Math.sin(a + i / n * 6.283) * v, o); };
+  // ボスの足もと：まわりの地形は通り抜け、近くの床に立つ（せまい穴に引っかかって動けなくなるのを防ぐ）
+  function floorAt(s, x, y) {
+    const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+    for (let k = -4; k <= 9; k++) if (isSolid(get(s.tiles, tx, ty + k)) && !isSolid(get(s.tiles, tx, ty + k - 1))) return (ty + k) * TILE;
+    return y;
+  }
+  function stepBoss(s, m) {
+    const def = BOSSES[m.kind], rage = m.hp < m.maxHp / 2, cx = m.x + m.w / 2, cy = m.y + m.h / 2, list = alive(s, m, TUNE.boss.sight);
+    if (m.hurt) m.hurt--;
+    if (m.safe) m.safe--;
+    if (!list.length) {   // だれもいなければ帰る。呼び出しアイテムは返す
+      if (++m.away < TUNE.boss.patience) return;
+      m.hp = 0; s.shots = [];
+      const p = s.players[m.from] || s.away[m.from], left = p ? give(p, def.call, 1) : 1;
+      if (left) drop(s, def.call, 1, cx, cy);
+      s.events.push({ type: "bossGone", kind: m.kind, x: cx, y: cy, back: m.from });
+      return;
+    }
+    m.away = 0;
+    const p = list.map(([, q]) => q).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy))[0], px = p.x + p.w / 2, py = p.y + p.h / 2;
+    const stand = (x) => (def.fly ? py - 75 : floorAt(s, x, p.y + p.h) - m.h), ease = (y, v) => { m.y += Math.max(-v, Math.min(v, (y - m.y) * 0.15)); };
+    if (m.grow) { m.grow--; ease(stand(cx), 6); return; }
+    const next = (act) => { m.act = act; m.t = 0; };
+    m.t++; m.vx = 0;
+    if (m.act === "walk") {
+      m.dir = px > cx ? 1 : -1;
+      if (Math.abs(px - cx) > (def.fly ? 60 : 34)) m.vx = m.dir * def.speed * (rage ? 1.35 : 1);
+      ease(stand(cx) + (def.fly ? Math.sin(s.time / 25) * 12 : 0), 5);
+      if (m.t > (rage ? 45 : 75)) { m.move = def.moves[m.n++ % def.moves.length]; next("tell"); m.tx = px; m.ty = py; m.dir = px > cx ? 1 : -1; }
+    } else if (m.act === "tell") {   // 予告。ねらいはここで決まるので、見てからよけられる
+      if (!def.fly) ease(stand(cx), 5);
+      if (m.t > (rage ? 34 : 48)) { next("do"); m.sx = m.x; m.sy = m.y; m.ey = def.fly ? m.ty - m.h * 0.6 : floorAt(s, m.tx, p.y + p.h) - m.h; }
+    } else if (m.act === "do") {
+      let end = 1;
+      if (m.move === "dash") {
+        end = 48; m.vx = m.dir * (rage ? 6.6 : 5.4);
+        if (def.fly) m.y = m.sy + (m.ey - m.sy) * Math.sin(m.t / end * Math.PI); else ease(stand(cx), 7);
+      } else if (m.move === "leap") {
+        end = 46; const k = m.t / end;
+        m.vx = (m.tx - m.w / 2 - m.sx) / end; m.dir = m.vx > 0 ? 1 : -1; m.y = m.sy + (m.ey - m.sy) * k - Math.sin(k * Math.PI) * 100;
+        if (m.t === end) {
+          for (const d of rage ? [1, -1, 0.55, -0.55] : [1, -1]) shoot(s, m, m.tx, m.ey + m.h - 6, d * 3.4, 0, { life: 70 });
+          for (const d of [-1.6, -0.6, 0.6, 1.6]) shoot(s, m, m.tx, m.ey + m.h - 20, d, -4.6, { g: 0.16, life: 130 });
+          s.events.push({ type: "slam", x: m.tx, y: m.ey + m.h });
+        }
+      } else if (m.move === "aim") {
+        const n = rage ? 5 : 3; end = n * 11;
+        if (m.t % 11 === 0) { m.dir = px > cx ? 1 : -1; const d = Math.hypot(px - cx, py - cy) || 1; shoot(s, m, cx + m.dir * m.w * 0.4, cy - 4, (px - cx) / d * 3.3, (py - cy) / d * 3.3, { life: 150 }); }
+      } else if (m.move === "rain") {
+        const n = rage ? 11 : 7;
+        for (const [, q] of list) shoot(s, m, q.x + 6, q.y - 170, 0, 0, { g: 0.2, wait: 50, life: 130 });
+        for (let i = 0; i < n; i++) shoot(s, m, px + (rng(s) - 0.5) * 420, py - 170, 0, 0, { g: 0.2, wait: 60 + i * 6, life: 190 });
+      } else if (m.move === "ring") ring(s, m, cx, cy, rage ? 14 : 10, 2.3, { life: 140 });
+      else if (m.move === "fire") for (let i = 0; i < (rage ? 4 : 3); i++) shoot(s, m, cx, cy - 10, (px - cx + (i - 1) * 90) / 55, -2.2, { life: 42 + i * 14, boom: 9 });
+      else if (m.move === "blink") { s.events.push({ type: "blink", x: cx, y: cy }); m.x = Math.max(TILE, Math.min((W - 1) * TILE - m.w, px + (rng(s) < 0.5 ? -1 : 1) * 105 - m.w / 2)); m.y = stand(m.x + m.w / 2); m.dir = px > m.x ? 1 : -1; s.events.push({ type: "blink", x: m.x + m.w / 2, y: m.y + m.h / 2 }); }
+      else if (m.move === "call") { const from = reachable(s, tileX(p), tileY(p), 4, 14), own = Object.keys(BIOMES[biomeAt(tileX(p), tileY(p))].mobs); if (from.length && s.mobs.length < 60) for (let i = 0; i < 3; i++) addMob(s, own.length ? own[i % own.length] : "slime", lvAt(tileX(p), tileY(p)), from[Math.floor(rng(s) * from.length)], null); }
+      if (m.t >= end) next("rest");
+    } else {   // すき：止まって息をつく。ここが攻めどき
+      ease(def.fly ? stand(cx) + 40 : stand(cx), def.fly ? 3 : 6);
+      if (m.t > (m.move === "blink" ? 14 : rage ? 45 : 65)) next("walk");
+    }
+    m.x = Math.max(TILE, m.hx - TUNE.boss.roam * TILE, Math.min((W - 1) * TILE - m.w, m.hx + TUNE.boss.roam * TILE, m.x + m.vx));   // 呼んだ場所のまわりで戦う（遠くへ流れていかない）
+    m.y = Math.max(0, Math.min((H - 1) * TILE - m.h, m.y));
+  }
+  // ボスの弾。地形を通り抜ける。wait の間は予告だけで当たらない。boom があれば最後に花火のように広がる
+  function stepShots(s) {
+    if (!s.shots.length) return;
+    const people = Object.entries(s.players), more = [];
+    for (const q of s.shots) {
+      if (q.wait) { q.wait--; continue; }
+      q.vy += q.g; q.x += q.vx; q.y += q.vy; q.life--;
+      if (q.life <= 0 && q.boom) { more.push(q); s.events.push({ type: "burst", x: q.x, y: q.y }); }
+      const hit = people.find(([, p]) => !p.inv && !p.down && Math.abs(p.x + 6 - q.x) < 9 && Math.abs(p.y + 7 - q.y) < 10);
+      if (hit) { const from = s.events.length; hurt(s, hit[1], q.dmg, hit[1].x + 6 - q.x); tag(s, from, hit[0]); q.life = 0; }
+    }
+    s.shots = s.shots.filter((q) => q.life > 0);
+    for (const q of more) { const a = rng(s) * 6.28; for (let i = 0; i < q.boom; i++) s.shots.push({ ...q, id: s.nextId++, boom: 0, life: 75, vx: Math.cos(a + i / q.boom * 6.283) * 2.1, vy: Math.sin(a + i / q.boom * 6.283) * 2.1 }); }
   }
 
   function addMob(s, kind, lv, c, lair) {
@@ -703,9 +884,9 @@
   function stepField(s, id) {
     const p = s.players[id], F = TUNE.field, px = tileX(p), py = tileY(p), waving = p.wave > 0;
     if (p.down) return;
-    const quiet = lairAt(s, px, py) ? F.quietInLair : 1;   // 放置部屋の中では外の敵は控えめ
+    const boss = s.mobs.some((m) => MOBS[m.kind].boss && Math.hypot(m.x - p.x, m.y - p.y) < 45 * TILE), quiet = boss || lairAt(s, px, py) ? F.quietInLair : 1;   // 放置部屋の中と、ボスとの戦いの間は、ふつうの敵は控えめ
     let near = 0;
-    for (const m of s.mobs) if (!m.lair && Math.hypot(tileX(m) - px, tileY(m) - py) < F.lost) near++;
+    for (const m of s.mobs) if (!m.lair && !MOBS[m.kind].boss && Math.hypot(tileX(m) - px, tileY(m) - py) < F.lost) near++;
     if (near >= F.max * (waving ? TUNE.waveMax : 1)) return;
     p.fieldAcc = Math.min(2, p.fieldAcc + F.perMin / 3600 * quiet * (waving ? TUNE.waveRate : 1));
     if (p.fieldAcc < 1) return;
@@ -713,10 +894,10 @@
       && !Object.values(s.players).some((q) => Math.hypot(tileX(q) - c.x, tileY(q) - c.y) < (waving ? 4 : 7)));
     p.fieldAcc -= 1;
     if (!spots.length) return;   // 密室の中は安全
-    const c = spots[Math.floor(rng(s) * spots.length)], L = LAYERS[layerAt(c.y)];
+    const c = spots[Math.floor(rng(s) * spots.length)], own = BIOMES[biomeAt(c.x, c.y)].mobs, mix = Object.keys(own).length && rng(s) < TUNE.local ? own : LAYERS[layerAt(c.y)].mobs;
     let roll = rng(s), kind = "slime";
-    for (const k in L.mobs) { if (roll < L.mobs[k]) { kind = k; break; } roll -= L.mobs[k]; }
-    addMob(s, kind, L.lv, c, null);
+    for (const k in mix) { if (roll < mix[k]) { kind = k; break; } roll -= mix[k]; }
+    addMob(s, kind, lvAt(c.x, c.y), c, null);
   }
 
   // 人から空間づたいに near〜far 歩でたどり着ける床を集める（壁の向こうの行けない洞窟には湧かせない）
@@ -749,7 +930,7 @@
     if (l.acc < 1) return;
     l.acc -= 1;
     const wet = v.moss.length > 0 && rng(s) < v.waterRatio, from = wet ? v.moss : v.stand;
-    addMob(s, wet ? "jelly" : "slime", LAYERS[layerAt(l.y)].lv, from[Math.floor(rng(s) * from.length)], l.owner);
+    addMob(s, wet ? "jelly" : "slime", lvAt(l.x, l.y), from[Math.floor(rng(s) * from.length)], l.owner);
   }
 
   // トゲ玉：ふれている敵だけを一定間隔で傷つける（人には無害）
@@ -765,7 +946,10 @@
       }
   }
 
+  const aiOf = (m) => MOBS[m.kind].ai || m.kind;
   function stepMob(s, m) {
+    if (MOBS[m.kind].boss) return stepBoss(s, m);
+    const ai = aiOf(m), hop = MOBS[m.kind].hop || 1;
     if (m.grow) { m.grow--; return; }
     if (m.hurt) m.hurt--;
     if (m.angry) m.angry--;
@@ -775,14 +959,14 @@
       const d = Math.hypot(p.x - m.x, p.y - m.y);
       if (!p.down && d < best) { best = d; target = p; }
     }
-    if (m.kind === "slime") {
+    if (ai === "slime") {
       m.vy = Math.min(TUNE.maxFall, m.vy + TUNE.gravity);
       if (m.ground && !m.hurt) {
         m.vx *= 0.7;
         if (--m.wait <= 0) {
           if (target) m.dir = target.x > m.x ? 1 : -1; else if (rng(s) < 0.3) m.dir = -m.dir;
           m.vx = m.dir * 1.1; m.wait = 35 + Math.floor(rng(s) * 45);
-          m.vy = target && target.y < m.y - 20 && rng(s) < 0.5 ? -6 : m.climb ? -5.4 : -2.8;   // 壁に当たったあとは高く跳んで段差を越える
+          m.vy = target && target.y < m.y - 20 && rng(s) < 0.5 ? -6 : m.climb ? -5.4 : -2.8 * hop;   // 壁に当たったあとは高く跳んで段差を越える
           m.climb = false;
           m.fall = !!(target && target.y > m.y + 20);
         }
@@ -790,7 +974,7 @@
       if (!m.ground && !m.hurt) m.vx = m.dir * 1.1;   // 空中でも前へ進む（段差の上に乗れる）
       if (moveBody(s, m, m.fall && m.ground)) { if (target) m.climb = true; else if (m.ground) m.dir = -m.dir; }
       if (!m.ground) m.fall = false;
-    } else if (m.kind === "roller") {   // いわころ：ごろごろ転がり、気づくと加速する
+    } else if (ai === "roller") {   // いわころ：ごろごろ転がり、気づくと加速する
       m.vy = Math.min(TUNE.maxFall, m.vy + TUNE.gravity);
       if (!m.hurt) {
         if (target && Math.abs(target.y - m.y) < 40 && --m.wait <= 0) { m.dir = target.x > m.x ? 1 : -1; m.wait = 50; }
@@ -798,7 +982,7 @@
       }
       if (moveBody(s, m, false)) { m.dir = -m.dir; m.wait = 50; if (m.ground && target) m.vy = -4.5; }
     } else {   // しずくクラゲ・かげコウモリ：ふわふわ飛ぶ。コウモリは速い
-      const fast = m.kind === "bat" ? 2.1 : 1;
+      const fast = ai === "bat" ? 2.1 : 1;
       m.wait++;
       const tx = target ? target.x : m.x + m.dir * 20, ty = target ? target.y : m.y + Math.sin(m.wait / 90 + m.id) * 20;
       const d = Math.hypot(tx - m.x, ty - m.y) || 1;
@@ -842,6 +1026,7 @@
     for (const id in s.players) { const from = s.events.length; stepPlayer(s, id, (inputs && inputs[id]) || {}); tag(s, from, id); stepField(s, id); }
     for (const id in s.lairs) stepLair(s, s.lairs[id]);
     for (const m of s.mobs) stepMob(s, m);
+    stepShots(s);
     stepBombs(s);
     stepDrops(s);
     if (s.time % 60 === 0) stepRegrow(s);
@@ -849,7 +1034,7 @@
       const people = Object.values(s.players);
       for (const m of s.mobs) {
         if (m.lair && (!s.lairs[m.lair] || !inRange(s.lairs[m.lair], tileX(m), tileY(m), 3))) m.lair = null;   // 部屋から出たら野生に戻る
-        if (m.lair) continue;
+        if (m.lair || MOBS[m.kind].boss) continue;
         const d = Math.min(...people.map((p) => Math.hypot(tileX(p) - tileX(m), tileY(p) - tileY(m))));
         // 遠い敵と、段差などで詰まって人のそばへ来られない敵は片づけ、湧く枠をあける
         m.lonely = d < 6 || m.angry ? 0 : (m.lonely || 0) + 30;
@@ -895,37 +1080,19 @@
     return { perMin: next.perMin - l.view.perMin, water: Math.round((next.waterRatio - l.view.waterRatio) * 100) };
   }
 
-  function save(s) { return JSON.stringify(s, (k, v) => (k === "events" || k === "view" || k === "dirty" ? undefined : v)); }
+  // 地形は23万マスあるので、1マス1文字に詰める（数字の並びのまま書くと、保存のたびに画面が一瞬止まる）
+  const pack = (tiles) => { let out = ""; for (let i = 0; i < tiles.length; i += 8192) out += String.fromCharCode(...tiles.slice(i, i + 8192).map((t) => 48 + t)); return out; };
+  function save(s) { return JSON.stringify({ ...s, tiles: pack(s.tiles) }, (k, v) => (k === "events" || k === "view" || k === "dirty" ? undefined : v)); }
   function load(text) {
     const s = JSON.parse(text);
-    if (s && s.version === 3 && s.players) {   // 前の版のセーブを引き継ぐ：落とし物と、道具を入れる欄を足す
-      s.version = 4; s.drops = [];
-      for (const p of Object.values(s.players)) { p.did = {}; }
-    }
-    if (s && s.version === 4 && s.players) {   // 数だけの持ち物 → 枠のある持ち物へ
-      s.version = 5;
-      for (const l of Object.values(s.lairs)) { const old = l.chest; l.chest = new Array(TUNE.chest[l.level]).fill(null); for (const k of ["neba", "shizuku", "stone"]) put(l.chest, k, old[k] || 0, null, chestMax(k)); }
-      for (const p of Object.values(s.players)) {
-        p.slots = newPlayer(s.home).slots;
-        for (const k of Object.keys(p.owned)) { if (GEAR[k].cost) p.did["make:" + k] = 1; if (p.gear[GEAR[k].slot] !== k) give(p, k, 1); }
-        for (const k of Object.keys(p.bag)) { if (!MATERIALS[k] || !(p.bag[k] > 0)) continue; const rest = ITEMS[k] ? p.bag[k] : give(p, k, p.bag[k]), left = rest && put(p.slots, k, rest);   // 置ける物は手持ちから、素材は持ち物から
-          if (left) drop(s, k, left, p.x + 6, p.y); }   // 入りきらない分は足もとへ
-        delete p.bag; delete p.owned;
-      }
-    }
-    if (s && s.version === 5 && s.players) { s.version = 6; s.regrow = []; s.away = {}; }
-    if (s && s.version === 6 && s.players) {   // 新しい鉱石と木を、まだ手つかずの場所に足す。建てた物や掘った穴はそのまま
-      Object.assign(s, { version: 7, world: s.seed, chests: {}, bombs: [] });
-      for (const p of [...Object.values(s.players), ...Object.values(s.away)]) { p.gear.charm = "m0"; p.bed = null; }
-      WD.enrich(s.tiles, s.ground, s.home, () => rng(s), (x, y) => !Object.values(s.lairs).some((l) => inRange(l, x, y, 2)));
-    }
-    if (!s || s.version !== 7 || !Array.isArray(s.tiles) || s.tiles.length !== W * H) throw new Error("セーブの形がちがう");
+    if (!s || s.version !== 8 || typeof s.tiles !== "string" || s.tiles.length !== W * H) throw new Error("セーブの形がちがう");
+    s.tiles = Array.from(s.tiles, (c) => c.charCodeAt(0) - 48);
     s.events = [];
     refresh(s);
     return s;
   }
 
-  const api = { USE, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
+  const api = { USE, CALLS, BOSSES, CORES, callProblem, callBoss, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWSim = api;
 })(typeof window !== "undefined" ? window : globalThis);
