@@ -9,7 +9,7 @@ function lab(seed, build, level) {
   const s = SIM.create(seed); SIM.join(s, "a");
   for (let y = CY - 12; y <= CY + 12; y++) for (let x = CX - 20; x <= CX + 20; x++) s.tiles[idx(x, y)] = T.SOIL;
   s.tiles[idx(CX, CY)] = T.CORE;
-  s.lairs.a = { owner: "a", x: CX, y: CY, level: level || 1, acc: 0, born: 0, chest: { neba: 0, shizuku: 0, stone: 0, kills: 0 }, log: [], view: null };
+  s.lairs.a = { owner: "a", x: CX, y: CY, level: level || 1, acc: 0, born: 0, chest: new Array(SIM.TUNE.chest[level || 1]).fill(null), log: [], view: null };
   build(s); SIM.refresh(s);
   return s;
 }
@@ -28,8 +28,9 @@ const LAIRS = {
 };
 function idle(name, minutes, seed) {
   const s = lab(seed, LAIRS[name]); 
-  for (let f = 0; f < minutes * 3600; f++) SIM.step(s, {});
-  return { kills: s.lairs.a.chest.kills / minutes, view: s.lairs.a.view, s };
+  const seen = new Set();
+  for (let f = 0; f < minutes * 3600; f++) { SIM.step(s, {}); const e = s.lairs.a.log; for (let i = e.length - 1; i >= 0 && !seen.has(e[i]); i--) seen.add(e[i]); }
+  return { kills: seen.size / minutes, view: s.lairs.a.view, s };
 }
 
 // 近い敵に向かい、いなければ歩き回るだけの自動プレイヤー

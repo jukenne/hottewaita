@@ -96,14 +96,11 @@
     else if (e.type === "spawn") burst(e.x, e.y, "#b58cff", 5, 0.8);
     else if (e.type === "spike") { text(e.x, e.y - 2, String(e.dmg), "#d9c5ff"); burst(e.x, e.y + 4, "#c9c1db", 2, 1); }
     else if (e.type === "trapKill") burst(e.x, e.y, MOB_COLOR[e.kind], 8, 1.5);
-    else if (e.type === "collect") {
-      text(e.x * TILE + 8, e.y * TILE - 6, `${e.kills}体ぶん受け取った!`, "#ffd257", 12);
-      for (const k in DROP) for (let i = 0; i < Math.min(12, e[k]); i++) parts.push({ x: e.x * TILE + 8, y: e.y * TILE + 4, vx: (Math.random() - 0.5) * 5, vy: -2 - Math.random() * 2, life: 60 + i, home: me, color: DROP[k], big: true });
-    } else if (e.type === "warp") { burst(e.x + 6, e.y + 7, "#c3a4ff", 20, 2); cam.ready = false; }
+    else if (e.type === "warp") { burst(e.x + 6, e.y + 7, "#c3a4ff", 20, 2); cam.ready = false; }
     else if (e.type === "unlock") { shake = 4; burst(me.x + 6, me.y, "#ffe98a", 40, 3); }
     else if (e.type === "ouch") { shake = 2; burst(e.x + 6, e.y + 6, "#e2574c", 6, 1.4); }
     else if (e.type === "pick") {   // 続けて拾った同じ物は、1つの表示に足していく
-      const old = texts.find((q) => q.pick === e.k && q.life > 12), str = (n) => `${HWSim.MATERIALS[e.k].name} +${n}`;
+      const old = texts.find((q) => q.pick === e.k && q.life > 12), str = (n) => `${HWSim.nameOf(e.k)} +${n}`;
       if (old) { old.n += e.n; old.str = str(old.n); old.life = 48; }
       else { text(me.x + 6, me.y - 6 - 11 * texts.filter((q) => q.pick).length, str(e.n), DROP[e.k] || "#fff6e0", 10); Object.assign(texts[texts.length - 1], { pick: e.k, n: e.n }); }
     }
@@ -148,7 +145,8 @@
       g.globalAlpha = 0.45; g.strokeStyle = "#c3a4ff"; g.lineWidth = 1; g.setLineDash([4, 6]);
       g.strokeRect((l.x - r.x) * TILE + 0.5, (l.y - r.y) * TILE + 0.5, (r.x * 2 + 1) * TILE - 1, (r.y * 2 + 1) * TILE - 1);
       g.setLineDash([]); g.globalAlpha = 1;
-      if (l.chest.kills) outlined(`たまり ${l.chest.kills}体`, l.x * TILE + 8, l.y * TILE - 4 + Math.sin(time / 20) * 2, "#ffd257", 10);
+      const full = l.chest.every((c) => c && c.n >= HWSim.chestMax(c.k)), stock = l.chest.reduce((a, c) => a + (c ? c.n : 0), 0);
+      if (stock) outlined(full ? "箱がいっぱい!" : `たまり ${stock}こ`, l.x * TILE + 8, l.y * TILE - 4 + Math.sin(time / 20) * 2, "#ffd257", 10);
     }
 
     for (const m of s.mobs) {

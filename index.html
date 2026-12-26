@@ -13,9 +13,10 @@
     <div id="window" hidden>
       <header><h2>持ち物</h2><button id="bagClose">[TAB] とじる</button></header>
       <div class="wear"><canvas id="face" width="64" height="64" aria-hidden="true"></canvas><div id="worn" class="grid"></div><p id="stats"></p></div>
-      <h3>持っている装備 <small>クリックで着替え</small></h3><div id="spare" class="grid"></div>
-      <h3>素材・道具</h3><div id="items" class="grid"></div>
-      <h2 id="makeTitle"></h2><p id="makeNote"></p><div id="make"></div>
+      <div id="chestBox" hidden><h3>湧き石の箱 <button id="takeAll">全部とる</button></h3><div id="chest" class="grid"></div></div>
+      <div id="bag" class="grid"></div>
+      <h3>手持ち <small>ここに入れた物を 1〜9 で持つ</small></h3><div id="hand" class="grid"></div>
+      <h2 id="makeTitle"></h2><div id="make"></div>
     </div>
     <div id="toast" role="status"></div>
     <div id="title">
@@ -45,7 +46,7 @@
         <dt>床 / 段</dt><dd id="floor"></dd>
         <dt>トゲ玉 / 水ごけ</dt><dd id="moss"></dd>
         <dt>放置の稼ぎ</dt><dd id="actual"></dd>
-        <dt>たまった分</dt><dd id="chest"></dd>
+        <dt>湧き石の箱</dt><dd id="stock"></dd>
       </dl>
       <p id="advice"></p>
       <div id="coreCost"></div>
@@ -55,6 +56,7 @@
   </aside>
 </div>
 <div id="tip" hidden></div>
+<div id="ghost" hidden><img alt=""><b></b></div>
 <script src="shared/world.js"></script>
 <script src="shared/sim.js"></script>
 <script src="js/sprites.js"></script>

@@ -2,8 +2,8 @@
 (function () {
   "use strict";
   const SIM = HWSim, { T, TILE, W, H, LAYERS, layerAt, get } = HWWorld, $ = (id) => document.getElementById(id);
-  const ME = "me", SAVE = "hw.save.v3", ORDER = ["plat", "soil", "bench", "core", "trap", "moss"];
-  let s, playing = false, item = "plat", mouse = null, held = { l: false, r: false }, resetArm = 0;
+  const ME = "me", SAVE = "hw.save.v3", HANDS = SIM.TUNE.hotbar;
+  let s, playing = false, sel = 0, mouse = null, held = { l: false, r: false }, resetArm = 0;
   const keys = new Set();
   let jumpPressed = false;
 
@@ -21,7 +21,7 @@
     $("start").textContent = "つづきから";
     if (away) {
       const e = document.createElement("p"); e.className = "offline";
-      e.textContent = `留守の${away.minutes >= 60 ? Math.floor(away.minutes / 60) + "時間" : ""}${away.minutes % 60}分で、放置部屋が${away.kills}体たおした! 部屋へ受け取りに行こう`;
+      e.textContent = `留守の${away.minutes >= 60 ? Math.floor(away.minutes / 60) + "時間" : ""}${away.minutes % 60}分で、放置部屋が${away.kills}体たおした! 湧き石の箱へ受け取りに行こう`;
       $("start").before(e);
     }
   } catch (e) { fresh(); }
@@ -36,8 +36,8 @@
     if (!playing) return;
     if (KEY[e.code]) { if (KEY[e.code] === "jump" && !e.repeat) jumpPressed = true; keys.add(e.code); e.preventDefault(); }
     if (e.repeat) return;
-    const n = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6"].indexOf(e.code);
-    if (n >= 0) choose(ORDER[n]);
+    const n = e.code.startsWith("Digit") ? Number(e.code[5]) - 1 : -1;
+    if (n >= 0 && n < HANDS) { if (!numberKey(n)) sel = n; }
     if (e.code === "Escape") toggleBag(false);
     if (e.code === "KeyE") upgrade();
     if (e.code === "KeyM") sound();
@@ -47,18 +47,22 @@
   const cv = HWRender.canvas;
   // マウスは画面上の位置で覚え、カメラが動いたらマスを計算しなおす
   let spot = null;
-  const choose = (k) => { if (!SIM.ITEMS[k].late || me().unlocked) item = k; else toast("まだ使えない。もっと深くに手がかりがあるらしい"); };
+  const inHand = () => me().slots[sel], item = () => (inHand() && SIM.ITEMS[inHand().k] ? inHand().k : "");   // 手に持っている、置ける物
   const point = (e) => { const r = cv.getBoundingClientRect(); spot = { x: (e.clientX - r.left) / r.width * HWRender.VW, y: (e.clientY - r.top) / r.height * HWRender.VH }; aim(); };
   const aim = () => { mouse = spot && { x: Math.floor((spot.x + HWRender.cam.x) / TILE), y: Math.floor((spot.y + HWRender.cam.y) / TILE) }; };
   cv.addEventListener("pointermove", point);
   cv.addEventListener("pointerleave", () => { spot = mouse = null; });
-  cv.addEventListener("pointerdown", (e) => { point(e); if (e.button === 0) held.l = true; if (e.button === 2) { if (get(s.tiles, mouse.x, mouse.y) === T.BENCH && SIM.inReach(me(), mouse.x, mouse.y)) toggleBag(true); else held.r = true; } });
+  cv.addEventListener("pointerdown", (e) => { point(e); if (e.button === 0) held.l = true; if (e.button === 2) { const t = get(s.tiles, mouse.x, mouse.y), h = inHand();
+      if ((t === T.BENCH || (t === T.CORE && SIM.chestNear(s, ME))) && SIM.inReach(me(), mouse.x, mouse.y)) toggleBag(true);
+      else if (h && SIM.GEAR[h.k]) { if (SIM.equip(s, ME, "s" + sel)) { events(); toast(`${SIM.nameOf(h.k)}を身につけた`); } }   // 手持ちの装備は右クリックで着替え
+      else { held.r = true; if (item() && SIM.place(s, ME, mouse.x, mouse.y, item(), sel)) events(); }   // 素早いクリックでも置けるよう、押した瞬間に1つ置く
+    } });
   addEventListener("pointerup", (e) => { if (e.button === 0) held.l = false; if (e.button === 2) held.r = false; });
   addEventListener("contextmenu", (e) => e.preventDefault());
-  cv.addEventListener("wheel", (e) => { const list = ORDER.filter((k) => !SIM.ITEMS[k].late || me().unlocked); item = list[(list.indexOf(item) + (e.deltaY > 0 ? 1 : list.length - 1)) % list.length]; e.preventDefault(); }, { passive: false });
+  cv.addEventListener("wheel", (e) => { sel = (sel + (e.deltaY > 0 ? 1 : HANDS - 1)) % HANDS; e.preventDefault(); }, { passive: false });
 
   // step の外で起きたことは、その場で演出に回す（次の step で消えるため）
-  const toggleBag = (on) => { $("window").hidden = on === undefined ? !$("window").hidden : !on; bagKey = ""; bagPanel(); };
+  const toggleBag = (on) => { $("window").hidden = on === undefined ? !$("window").hidden : !on; hold = null; drawGhost(); bagKey = ""; bagPanel(); };
   const upgrade = () => { if (SIM.upgradeCore(s, ME)) events(); };
   const sound = () => { HWSound.toggle(); $("sound").textContent = "音 " + (HWSound.on ? "あり" : "なし"); };
   $("sound").textContent = "音 " + (HWSound.on ? "あり" : "なし");
@@ -68,10 +72,11 @@
   click("upgrade", upgrade);
   click("bagOpen", () => playing && toggleBag());
   click("bagClose", () => toggleBag(false));
+  click("takeAll", () => { if (!SIM.takeAll(s, ME)) toast("持ち物がいっぱい"); redo(); });
   click("sound", sound);
   click("reset", () => {   // 2回押しで実行（まちがい防止）
     if (Date.now() - resetArm > 3000) { resetArm = Date.now(); $("reset").textContent = "本当に消す?"; setTimeout(() => { $("reset").textContent = "さいしょから"; }, 3000); return; }
-    resetArm = 0; $("reset").textContent = "さいしょから"; fresh(); item = "plat"; save(); toggleBag(false);
+    resetArm = 0; $("reset").textContent = "さいしょから"; fresh(); sel = 0; save(); toggleBag(false);
   });
 
   // ---- パネル ----
@@ -79,21 +84,90 @@
   const set = (el, str) => { if (el.textContent !== str) el.textContent = str; };
   const bar = (sel, v, str) => { const el = document.querySelector(sel); el.firstElementChild.style.transform = `scaleX(${Math.max(0, Math.min(1, v))})`; set(el.lastElementChild, str); };
   // ---- アイテムの枠と、マウスを乗せたときの説明 ----
-  const costSpan = (k, n) => `<span class="${me().bag[k] >= n ? "enough" : "short"}"><img src="${HWItems.url(k)}" alt="">${SIM.MATERIALS[k].name} ${me().bag[k]}/${n}</span>`;
-  // tip は「種類:名前」。説明の中身は、乗せたときに今の状態から作る
-  function cell(key, tip, opt) {
-    const b = document.createElement("button"), img = document.createElement("img");
-    b.className = "cell " + (opt.cls || ""); b.dataset.tip = tip + ":" + key;
-    img.src = HWItems.url(key, opt.shadow); img.alt = opt.shadow ? "???" : (SIM.GEAR[key] || SIM.ITEMS[key] || SIM.MATERIALS[key]).name;
-    b.append(img);
-    if (opt.n !== undefined) { const c = document.createElement("b"); c.textContent = opt.n; b.append(c); }
-    if (opt.on) b.onclick = (e) => { opt.on(e); b.blur(); };
+  const costSpan = (k, n) => `<span class="${SIM.count(me(), k) >= n ? "enough" : "short"}"><img src="${HWItems.url(k)}" alt="">${SIM.nameOf(k)} ${SIM.count(me(), k)}/${n}</span>`;
+  // 中身のある枠・空の枠。ref は枠の呼び名（s0 など）で、ドラッグの行き先と説明の両方に使う
+  function slotCell(ref, cls) {
+    const b = document.createElement("button");
+    b.dataset.ref = ref; b.dataset.tip = "ref:" + ref;
+    b.append(document.createElement("img"), document.createElement("b"));
+    fillCell(b, cls);
     return b;
   }
-  const slots = ORDER.map((k, i) => {
-    const b = cell(k, "slot", { n: 0, on: () => choose(k) }), n = document.createElement("i");
+  function fillCell(b, cls) {
+    const ref = b.dataset.ref, c = SIM.at(s, ME, ref), lift = hold && hold.ref === ref, img = b.firstChild, n = c ? c.n - (lift ? hold.n : 0) : 0;
+    b.className = "cell " + (cls || "") + (c ? "" : " empty") + (lift && !n ? " lift" : "");
+    img.hidden = !c;
+    if (c) { const src = HWItems.url(c.k); if (img.src !== src) img.src = src; img.alt = SIM.nameOf(c.k); }
+    set(b.children[1], c && SIM.maxStack(c.k) > 1 ? String(n || c.n) : "");
+  }
+  let hold = null;
+  const slots = Array.from({ length: HANDS }, (_, i) => {
+    const b = slotCell("s" + i), n = document.createElement("i");
     n.textContent = i + 1; b.append(n); $("hotbar").append(b); return b;
   });
+
+  // ---- つまむ・置く（マインクラフトと同じ操作）----
+  // 左: ぜんぶつまむ／置く　右: 半分つまむ／1こ置く・装備は着替え　Shift+左: まとめて送る　画面の外: 捨てる
+  // つまんでいる間も、物は元の枠に入ったまま。置いた瞬間に1回で移すので、途中で閉じても無くならない
+  const under = (e) => { const el = document.elementFromPoint(e.clientX, e.clientY); return { cell: el && el.closest("[data-ref]"), panel: el && el.closest("#window, footer, aside") }; };
+  function put(to, n) {
+    const c = SIM.at(s, ME, hold.ref);
+    if (!c || c.k !== hold.k) { hold = null; return; }   // つまんでいる間に使い切った
+    n = Math.min(n, hold.n, c.n);
+    if (SIM.move(s, ME, hold.ref, to, n) === n && n < hold.n) hold.n -= n; else hold = null;
+  }
+  function drawGhost() {
+    const el = $("ghost"); el.hidden = !hold || !point2;
+    if (el.hidden) return;
+    const src = HWItems.url(hold.k); if (el.firstChild.src !== src) el.firstChild.src = src;
+    set(el.lastChild, hold.n > 1 ? String(hold.n) : ""); el.style.left = point2.x + "px"; el.style.top = point2.y + "px";
+  }
+  const redo = () => { events(); bagKey = ""; bagPanel(); showTip(); drawGhost(); };
+  addEventListener("pointerdown", (e) => {
+    if (!playing || (e.button !== 0 && e.button !== 2)) return;
+    const { cell, panel } = under(e), right = e.button === 2;
+    if ($("window").hidden) { if (cell && !right) sel = Number(cell.dataset.ref.slice(1)); return; }
+    if (hold) {
+      if (cell) { if (cell.dataset.ref === hold.ref && !right) hold = null; else if (cell.dataset.ref !== hold.ref) put(cell.dataset.ref, right ? 1 : hold.n); }
+      else if (!panel) put("out", right ? 1 : hold.n);
+      else hold = null;
+      e.stopPropagation(); e.preventDefault(); redo();
+      return;
+    }
+    const c = cell && SIM.at(s, ME, cell.dataset.ref);
+    if (!c) return;
+    const ref = cell.dataset.ref;
+    if (e.shiftKey) { if (!SIM.quick(s, ME, ref) && !ref.startsWith("w")) toast("入る場所がない"); }
+    else if (right && SIM.GEAR[c.k]) SIM.equip(s, ME, ref);
+    else hold = { ref, k: c.k, n: right ? Math.ceil(c.n / 2) : c.n, drag: true };
+    e.stopPropagation(); e.preventDefault(); redo();
+  }, true);
+  addEventListener("pointerup", (e) => {
+    if (!hold || !hold.drag) return;
+    const { cell, panel } = under(e);
+    hold.drag = false;
+    if (cell && cell.dataset.ref === hold.ref) return;   // 動かさずに離した：つまんだまま。次のクリックで置く
+    if (cell) put(cell.dataset.ref, hold.n); else if (!panel) put("out", hold.n); else hold = null;
+    hold = null; redo();
+  }, true);
+  // 枠にマウスを乗せて数字キー：その番号の手持ちへ
+  function numberKey(n) {
+    const el = !$("window").hidden && point2 && document.elementFromPoint(point2.x, point2.y), c = el && el.closest("[data-ref]"), it = c && SIM.at(s, ME, c.dataset.ref);
+    if (!it || hold) return false;
+    SIM.move(s, ME, c.dataset.ref, "s" + n, it.n); redo();
+    return true;
+  }
+
+  // 作る物の枠
+  function makeCell(key, opt) {
+    const b = document.createElement("button"), img = document.createElement("img");
+    b.className = "cell " + opt.cls; b.dataset.tip = "make:" + key;
+    img.src = HWItems.url(key, opt.shadow); img.alt = opt.shadow ? "???" : SIM.nameOf(key);
+    b.append(img);
+    if (opt.mark) { const m = document.createElement("em"); m.textContent = "✓"; b.append(m); }
+    b.onclick = (e) => { for (let i = e.shiftKey && SIM.MAKE[key] ? 5 : 1; i > 0; i--) SIM.craft(s, ME, key); b.blur(); redo(); };
+    return b;
+  }
   const SPEC = {
     weapon: [["強さ", "atk"], ["速さ", "interval", (v) => (60 / v).toFixed(1) + "回/秒", true], ["範囲", "range"], ["いちどに当たる数", "targets"]],
     pick: [["掘る速さ", "dig", (v) => v + "倍"]], armor: [["体力", "hp"]],
@@ -107,85 +181,89 @@
       return `${label} ${show(d[k])}${diff ? ` <span class="${diff > 0 ? "up" : "down"}">${diff > 0 ? "▲" : "▼"} いま ${show(now[k])}</span>` : ""}`;
     }).join("<br>");
   }
-  function tipHtml(kind, key) {
+  function tipHtml(key) {
     const p = me(), g = SIM.GEAR[key], m = SIM.MATERIALS[key], r = SIM.recipe(key), head = (name, right, tier) => `<span class="kind">${right}</span><span class="t${tier || 0}">${name}</span><br>`;
-    if (kind === "slot") {
-      const d = SIM.ITEMS[key];
-      if (d.late && !p.unlocked) return head("???", "") + "まだ作り方が分からない。もっと深くに手がかりがあるらしい。";
-      return head(d.name, "置く物") + (d.desc || m.desc) + `<div class="do">右クリックで置く（あと${p.bag[d.use]}こ）</div>`;
-    }
-    if (kind === "item") return head(m.name, p.bag[key] + "こ") + m.desc + (SIM.ITEMS[key] ? `<div class="do">${ORDER.indexOf(key) + 1}キーか、クリックで手に持つ</div>` : "");
-    if (kind === "worn" || kind === "spare") return head(g.name, SIM.SLOTS[g.slot], g.tier) + (g.desc ? g.desc + "<br>" : "") + specHtml(key) + `<div class="do">${kind === "worn" ? "装備中" : "クリックで装備する"}</div>`;
+    const act = !SIM.canPay(p, r.cost) ? "素材が足りない" : !r.hand && !SIM.nearBench(s, p) ? "作業台の近くで作れる" : g ? "クリックで作る" : `クリックで${r.n || 1}こ作る（Shift で5回）`;
     if (!SIM.known(p, key)) return head("???", g ? SIM.SLOTS[g.slot] : "道具") + (r.late ? "まだ作り方が分からない。もっと深くに手がかりがあるらしい。" : "新しい鉱石を見つけると、作り方が分かる。");
-    const act = !SIM.canPay(p, r.cost) ? "素材が足りない" : !r.hand && !SIM.nearBench(s, p) ? "作業台の近くで作れる" : g ? "クリックで作って装備する" : "クリックで作る（Shift で5こ）";
-    return head(g ? g.name : m.name, g ? SIM.SLOTS[g.slot] : `持っている数 ${p.bag[key]}`, g && g.tier) + (g ? (g.desc ? g.desc + "<br>" : "") + specHtml(key) : m.desc)
+    return head(g ? g.name : m.name, g ? SIM.SLOTS[g.slot] : `持っている数 ${SIM.count(p, key)}`, g && g.tier) + (g ? (g.desc ? g.desc + "<br>" : "") + specHtml(key) : m.desc)
       + `<div class="do">必要な素材<div class="cost">${Object.entries(r.cost).map(([k, n]) => costSpan(k, n)).join("")}</div></div><div class="do">${act}</div>`;
+  }
+  function refTip(ref) {
+    const c = SIM.at(s, ME, ref);
+    if (!c) return "";
+    const g = SIM.GEAR[c.k], open = !$("window").hidden, worn = ref.startsWith("w"), head = `<span class="kind">${g ? SIM.SLOTS[g.slot] : c.n + "こ"}</span><span class="t${g ? g.tier : 0}">${SIM.nameOf(c.k)}</span><br>`;
+    const how = worn ? "身につけている。別の装備と入れ替えられる" : ref.startsWith("c") ? "Shift+クリックで持ち物へ" : g ? "右クリックで身につける" : open ? "ドラッグで移動・Shift+クリックで" + (Number(ref.slice(1)) < HANDS ? "持ち物へ" : "手持ちへ") : SIM.ITEMS[c.k] ? "右クリックで置く" : "素材（置けない）";
+    return head + (g ? (g.desc ? g.desc + "<br>" : "") + specHtml(c.k) : SIM.MATERIALS[c.k].desc) + `<div class="do">${how}</div>`;
   }
   let point2 = null;
   function showTip() {   // パネルを作りなおしても説明が消えないよう、毎回マウスの下を調べる
     const el = point2 && document.elementFromPoint(point2.x, point2.y), c = el && el.closest("[data-tip]"), tip = $("tip");
-    tip.hidden = !c || !playing;
+    tip.hidden = !c || !playing || !!hold;
     if (tip.hidden) return;
-    const [kind, key] = c.dataset.tip.split(":"), html = tipHtml(kind, key);
+    const [kind, key] = c.dataset.tip.split(":"), html = kind === "ref" ? refTip(key) : tipHtml(key);
+    if (!html) { tip.hidden = true; return; }
     if (showTip.html !== html) { showTip.html = html; tip.innerHTML = html; }
     const w = tip.offsetWidth, h = tip.offsetHeight;
     const r = c.getBoundingClientRect(), below = r.bottom + 8 + h < innerHeight;   // 枠の下か上に出す（横に出すと、見比べたい隣の絵が隠れる）
     tip.style.left = Math.max(4, Math.min(innerWidth - w - 4, r.left)) + "px";
     tip.style.top = Math.max(4, below ? r.bottom + 8 : r.top - h - 8) + "px";
   }
-  addEventListener("pointermove", (e) => { point2 = { x: e.clientX, y: e.clientY }; showTip(); });
+  addEventListener("pointermove", (e) => { point2 = { x: e.clientX, y: e.clientY }; showTip(); drawGhost(); });
   // ---- 持ち物と、作る画面（TAB）----
   let bagKey = "";
   function bagPanel() {
-    const p = me(), near = SIM.nearBench(s, p), can = (k) => SIM.canCraft(p, k) && (SIM.recipe(k).hand || near), gearKeys = Object.keys(SIM.GEAR);
-    $("bagOpen").classList.toggle("ready", gearKeys.some((k) => SIM.canCraft(p, k)) || (!p.did["make:bench"] && SIM.canCraft(p, "bench")));
+    const p = me(), near = SIM.nearBench(s, p), can = (k) => SIM.canCraft(p, k) && (SIM.recipe(k).hand || near), gearKeys = Object.keys(SIM.GEAR), has = (k) => p.gear[SIM.GEAR[k].slot] === k || SIM.count(p, k) > 0;
+    $("bagOpen").classList.toggle("ready", gearKeys.some((k) => SIM.canCraft(p, k) && SIM.GEAR[k].tier > SIM.GEAR[p.gear[SIM.GEAR[k].slot]].tier) || (!p.did["make:bench"] && SIM.canCraft(p, "bench")));
     if ($("window").hidden) return;
-    const key = JSON.stringify([p.gear, p.owned, p.found, p.bag, p.unlocked, near]);
-    if (key === bagKey) return;   // 変わったときだけ作りなおす（クリックを取りこぼさないように）
+    const box = SIM.chestNear(s, ME), key = JSON.stringify([p.gear, p.slots, p.found, p.unlocked, near, box, hold]);
+    if (key === bagKey) return;   // 変わったときだけ描きなおす
     bagKey = key;
-    const redo = () => { events(); bagKey = ""; bagPanel(); showTip(); };
-    const make = (k) => (e) => { for (let i = e.shiftKey && SIM.MAKE[k] ? 5 : 1; i > 0; i--) SIM.craft(s, ME, k); redo(); };
     const f = $("face").getContext("2d"); f.imageSmoothingEnabled = false; f.clearRect(0, 0, 64, 64); f.drawImage(HWSprites.get("idle", { suit: SIM.GEAR[p.gear.armor].tier }), 0, -2, 64, 64);
-    $("worn").replaceChildren(...Object.keys(SIM.SLOTS).map((k) => cell(p.gear[k], "worn", { cls: "worn" })));
     const st = SIM.stats(p); $("stats").innerHTML = `強さ ${st.atk}　体力 ${st.hp}<br>掘る ${st.dig}倍`;
-    $("spare").replaceChildren(...gearKeys.filter((k) => p.owned[k] && p.gear[SIM.GEAR[k].slot] !== k).map((k) => cell(k, "spare", { on: () => { SIM.equip(s, ME, k); redo(); } })));
-    $("items").replaceChildren(...Object.keys(SIM.MATERIALS).filter((k) => p.bag[k]).map((k) => cell(k, "item", { n: p.bag[k], on: SIM.ITEMS[k] && (() => choose(k)) })));
-    set($("makeTitle"), near ? "作業台で作る" : "手で作る"); set($("makeNote"), near ? "" : "点線の物は、作業台の近くで作れる。");
+    // 枠は使い回して中身だけ変える（ドラッグ中に枠が消えないように）
+    const fill = (el, refs, cls) => { if (el.children.length !== refs.length) el.replaceChildren(...refs.map((q) => slotCell(q, cls))); else [...el.children].forEach((b) => fillCell(b, cls)); };
+    const names = (c, from, n) => Array.from({ length: n }, (_, i) => c + (from + i));
+    fill($("worn"), Object.keys(SIM.SLOTS).map((k) => "w-" + k), "worn");
+    fill($("bag"), names("s", HANDS, SIM.TUNE.bag)); fill($("hand"), names("s", 0, HANDS));
+    $("chestBox").hidden = !box; if (box) fill($("chest"), names("c", 0, box.length));
+    set($("makeTitle"), near ? "作業台で作る" : "手で作る（点線の物は、作業台の近くで作れる）");
+    const make = JSON.stringify([near, p.found, p.unlocked, gearKeys.map(has), [...Object.keys(SIM.MAKE), ...gearKeys].map(can)]);
+    if (make === bagPanel.make) return;
+    bagPanel.make = make;
     $("make").replaceChildren();
-    const groups = [["道具", Object.keys(SIM.MAKE)], ...Object.keys(SIM.SLOTS).map((q) => [SIM.SLOTS[q], gearKeys.filter((k) => SIM.GEAR[k].slot === q && SIM.GEAR[k].cost && !p.owned[k])])];
-    for (const [name, list] of groups) {
-      if (!list.length) continue;
-      const box = document.createElement("div"), h = document.createElement("h3"), grid = document.createElement("div");
+    for (const [name, list] of [["道具", Object.keys(SIM.MAKE)], ...Object.keys(SIM.SLOTS).map((q) => [SIM.SLOTS[q], gearKeys.filter((k) => SIM.GEAR[k].slot === q && SIM.GEAR[k].cost)])]) {
+      const group = document.createElement("div"), h = document.createElement("h3"), grid = document.createElement("div");
       h.textContent = name; grid.className = "grid";
-      for (const k of list) { const ok = SIM.known(p, k); grid.append(cell(k, "make", { shadow: !ok, on: make(k), cls: !ok ? "shadow" : can(k) ? "can" : "dim" + (near || SIM.recipe(k).hand ? "" : " far") })); }
-      box.append(h, grid); $("make").append(box);
+      for (const k of list) { const ok = SIM.known(p, k); grid.append(makeCell(k, { shadow: !ok, mark: SIM.GEAR[k] && has(k), cls: !ok ? "shadow" : can(k) ? "can" : "dim" + (near || SIM.recipe(k).hand ? "" : " far") })); }
+      group.append(h, grid); $("make").append(group);
     }
   }
   function advice() {
     const l = lair(), v = l.view, p = me();
+    if (l.chest.every((c) => c && c.n >= SIM.chestMax(c.k))) return "箱がいっぱい! 受け取らないと、もうたまらない。";
     if (!v.floor) return "立てる床がない。湧き石のまわりを掘ろう。";
-    if (!v.traps) return "トゲ玉(5)を置くと、いない間も勝手に倒してくれる。";
+    if (!v.traps) return "トゲ玉を置くと、いない間も勝手に倒してくれる。";
     const r = SIM.income(s, ME);
     if (r.ready && v.perMin >= 15 && r.kills < v.perMin * 0.4 && !SIM.lairAt(s, SIM.tileX(p), SIM.tileY(p))) return "湧きに対して倒せていない。敵がたまる下の床や、通り道にトゲ玉を置こう。";
     if (v.dan < 2) return "足場で段を増やすと、湧きが一気に伸びる。段の間は3マスが得。";
     if (v.traps * 2 > v.floor) return "トゲ玉が多すぎるかも。置いたマスには湧かなくなる。";
-    if (!v.moss.length) return "水ごけ(6)を置くと、しずくクラゲも湧く。";
+    if (!v.moss.length) return "水ごけを置くと、しずくクラゲも湧く。";
     return l.level < 3 ? "いい部屋! 湧き石を強くすると、もっと広く使える。" : "深い所に作りなおすと、敵が強くなって稼ぎも増える。";
   }
-  const crafted = (tier) => Object.keys(me().owned).some((k) => SIM.GEAR[k].tier >= tier);
-  const need = (k, n) => `（${SIM.MATERIALS[k].name} ${Math.min(n, me().bag[k])}/${n}）`;
+  const crafted = (tier) => Object.keys(SIM.GEAR).some((k) => SIM.GEAR[k].tier >= tier && me().did["make:" + k]);
+  const need = (k, n) => `（${SIM.MATERIALS[k].name} ${Math.min(n, SIM.count(me(), k))}/${n}）`;
   const GOALS = [
     [() => `敵を5体たおす（${Math.min(5, me().kills)}/5）`, () => me().kills >= 5],
     [() => "TABを開いて、手で作業台を作る" + need("soil", 10) + need("neba", 5), () => me().did["make:bench"] || crafted(1)],
-    [() => "作業台(3)を地面に置く", () => me().did["place:bench"] || crafted(1)],
-    [() => "洞窟でオレンジ色に光る銅を掘る" + need("copper", 6), () => me().found.copper && (me().bag.copper >= 6 || crafted(1))],
+    [() => "作業台を下の「手持ち」の枠へドラッグして、右クリックで地面に置く", () => me().did["place:bench"] || crafted(1)],
+    [() => "洞窟でオレンジ色に光る銅を掘る" + need("copper", 6), () => me().found.copper && (SIM.count(me(), "copper") >= 6 || crafted(1))],
     [() => "作業台の近くで、銅のつるはしを作る" + need("copper", 6) + need("neba", 6), () => SIM.GEAR[me().gear.pick].tier >= 1],
     [() => "銅の武器を作る" + need("copper", 8), () => SIM.GEAR[me().gear.weapon].tier >= 1],
     [() => "「しめった洞窟」まで降りる（深さ23m）", () => me().deepest >= LAYERS[1].top - s.home.y],
     [() => "黄色く光る ひかり石を掘る" + need("hikari", SIM.UNLOCK.hikari), () => me().unlocked],
-    [() => "作業台で湧き石を作って(4)、好きな場所に置く" + need("neba", 30), () => !!lair()],
-    [() => "放置部屋を掘り広げて、トゲ玉(5)を2つ置く", () => lair() && lair().view.traps >= 2],
-    [() => "部屋の外で待つか冒険して、たまった分を受け取る", () => me().collected >= 10],
+    [() => "作業台で湧き石を作って、好きな場所に置く" + need("neba", 30), () => !!lair()],
+    [() => "放置部屋を掘り広げて、トゲ玉を2つ置く", () => lair() && lair().view.traps >= 2],
+    [() => "部屋の外で待ってから、湧き石を右クリックして、箱の中身を受け取る", () => me().collected >= 10],
     [() => "放置の稼ぎを30体/分にする", () => SIM.income(s, ME).kills >= 30],
     [() => "ひかりのつるはしを作る" + need("hikari", 8) + need("stone", 30), () => SIM.GEAR[me().gear.pick].tier >= 2],
     [() => "「ふかい闇」まで降りる（深さ51m）", () => me().deepest >= LAYERS[2].top - s.home.y],
@@ -199,18 +277,13 @@
     set($("layer"), LAYERS[lay].name); set($("depth"), SIM.depth(s, p) + "m");
     if (p.wave) bar(".bar.wave", p.wave / SIM.TUNE.waveFrames, "大湧き中! 素材2倍"); else bar(".bar.wave", p.gauge / SIM.TUNE.waveKills, `${p.gauge} / ${SIM.TUNE.waveKills}体`);
     bar(".bar.hp", p.hp / st.hp, `体力 ${Math.max(0, p.hp)}/${st.hp}`);
-    slots.forEach((b, i) => {
-      const k = ORDER[i], def = SIM.ITEMS[k], locked = def.late && !p.unlocked, n = p.bag[def.use];
-      b.classList.toggle("on", k === item); b.classList.toggle("dim", !n); b.classList.toggle("shadow", !!locked);
-      const src = HWItems.url(k, locked); if (b.firstChild.src !== src) b.firstChild.src = src;
-      set(b.children[1], locked ? "" : String(n));
-    });
+    slots.forEach((b, i) => fillCell(b, i === sel ? "on" : ""));
     showTip();
     $("lair").hidden = !l;
     if (l) {
       const v = l.view, r = SIM.income(s, ME), up = SIM.CORE_UP[l.level + 1];
       set($("coreLv"), "Lv " + l.level); set($("perMin"), String(v.perMin)); set($("floor"), `${v.floor}マス / ${v.dan}段`); set($("moss"), `${v.traps} / ${v.moss.length}`);
-      set($("actual"), r.ready ? `${Math.round(r.kills)}体/分` : "計測中…"); set($("chest"), `${l.chest.kills}体ぶん`); set($("advice"), advice());
+      set($("actual"), r.ready ? `${Math.round(r.kills)}体/分` : "計測中…"); set($("stock"), `${l.chest.filter(Boolean).length} / ${l.chest.length}枠`); set($("advice"), advice());
       const cost = up ? Object.entries(up).map(([k, n]) => costSpan(k, n)).join("") : "さいごまで強くした!";
       if (panel.cost !== cost) { panel.cost = cost; $("coreCost").innerHTML = cost; }
       const can = !!up && SIM.canPay(p, up);
@@ -236,7 +309,8 @@
       if (e.type === "wave") toast("大湧き! 10秒間、敵がどんどん湧く");
       if (e.type === "waveEnd") toast("大湧きおわり。おつかれ!");
       if (e.type === "coreUp") toast(`湧き石が Lv${e.level} になった! 部屋をもっと広げられる`);
-      if (e.type === "craft") toast(SIM.GEAR[e.key] ? `${SIM.GEAR[e.key].name}を作って身につけた!` : `${SIM.MATERIALS[e.key].name}を作った`);
+      if (e.type === "craft") toast(SIM.GEAR[e.key] ? `${SIM.GEAR[e.key].name}を作った!` : `${SIM.nameOf(e.key)}を作った`);
+      if (e.type === "full") toast("持ち物がいっぱい! いらない物を画面の外へ捨てよう");
       if (e.type === "tooHard") toast(`かたくて掘れない… ${e.tile === T.YAMI ? "ひかりのつるはし" : "銅のつるはし"}が必要`);
       if (e.type === "found" && ["copper", "hikari", "yami"].includes(e.k)) toast(`${SIM.MATERIALS[e.k].name}を見つけた! 新しい装備の作り方が分かった`);
       if (e.type === "unlock") toast("ひらめいた! 湧き石・トゲ玉・水ごけが作れるようになった");
@@ -254,17 +328,18 @@
   function cursor() {
     if (!mouse || !playing || me().down) return null;
     const { x, y } = mouse, t = get(s.tiles, x, y), empty = t === T.AIR;
-    const ok = empty ? !SIM.canPlace(s, ME, x, y, item) : t !== T.BED && SIM.inReach(me(), x, y);
+    const ok = empty ? !(!item() || SIM.canPlace(s, ME, x, y, item())) : t !== T.BED && SIM.inReach(me(), x, y);
     if (!ok) return { x, y, ok, hint: null };
-    const v0 = lair() && lair().view, key = [x, y, t, item, v0 && [v0.perMin, v0.floor, v0.moss.length]].join();
+    const v0 = lair() && lair().view, key = [x, y, t, item(), v0 && [v0.perMin, v0.floor, v0.moss.length]].join();
     if (cursor.key !== key) {
       cursor.key = key;
-      const v = SIM.preview(s, ME, x, y, empty ? SIM.ITEMS[item].tile : T.AIR), verb = empty ? "置く" : "掘る";
+      const v = SIM.preview(s, ME, x, y, empty ? SIM.ITEMS[item()].tile : T.AIR), verb = empty ? "置く" : "掘る";
       cursor.hint = !v || (!v.perMin && !v.water) ? null
         : v.perMin ? { str: `${verb}と湧き${v.perMin > 0 ? "+" : ""}${v.perMin}`, color: v.perMin > 0 ? "#8fff9a" : "#ff9a8a" }
           : { str: `${verb}としずく${v.water > 0 ? "+" : ""}${v.water}%`, color: "#8fe3f0" };
     }
     if (t === T.BENCH) return { x, y, ok, hint: { str: "右クリックで開く", color: "#ffd257" } };
+    if (t === T.CORE && SIM.chestNear(s, ME)) return { x, y, ok, hint: { str: "右クリックで箱を開く", color: "#ffd257" } };
     return { x, y, ok, hint: cursor.hint };
   }
 
@@ -275,7 +350,7 @@
     SIM.step(s, { [ME]: input });
     HWRender.follow(me()); aim();   // 必ず人が動いたあとに。先に動かすと1コマ遅れて画面が揺れる
     // 置く処理はstepのあと。ここで起きたことも同じフレームの events に入る
-    if (held.r && mouse) SIM.place(s, ME, mouse.x, mouse.y, item);
+    if (held.r && mouse && item()) SIM.place(s, ME, mouse.x, mouse.y, item(), sel);
     events();
   }
   let last = performance.now(), acc = 0, frame = 0;

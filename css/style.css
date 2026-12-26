@@ -61,7 +61,14 @@ h1 { font-size: 64px; font-weight: normal; line-height: 1.2; } .dig { color: #e0
 #map { width: 100%; image-rendering: pixelated; display: block; border: 2px solid var(--line); }
 #title p.offline { color: var(--gold); border: 2px solid var(--gold); padding: 8px 20px; }
 #advice { min-height: 0; }
-#spare:empty::before { content: "まだない"; color: var(--dim); opacity: .6; align-self: center; }
-/* 縦に余裕がある画面では、絵を3倍で大きく見せる */
-@media (min-height: 780px) { #window .cell { width: 58px; height: 58px; } #window .cell img { width: 48px; height: 48px; } #window .grid { min-height: 58px; } #make { gap: 4px 18px; } }
+/* 持ち物は10列×3段、手持ちは9列。枠の大きさは画面に合わせる */
+#window { --cell: 40px; --pic: 32px; min-width: 470px; } #bag, #hand, #chest { display: grid; grid-template-columns: repeat(10, var(--cell)); gap: 2px; margin-top: 6px; } #hand { margin-top: 0; }
+#window .cell { width: var(--cell); height: var(--cell); } #window .cell img { width: var(--pic); height: var(--pic); } #window .grid { min-height: 0; }
+@media (min-width: 1500px) { #window { --cell: 44px; } #bag, #hand, #chest { gap: 3px; } }
+@media (min-height: 780px) and (min-width: 1500px) { #window { --cell: 56px; --pic: 48px; } #make { gap: 4px 18px; } }
+#chestBox { box-shadow: 0 0 0 2px var(--violet); padding: 2px 0 6px; margin-top: 6px; } #chestBox h3 { display: flex; justify-content: space-between; color: var(--violet); } #chestBox button:not(.cell) { padding: 0 10px; }
+.cell[data-ref] { touch-action: none; cursor: grab; } .cell.empty { cursor: default; } .cell.lift img, .cell.lift b { opacity: .35; } .cell.over { border-color: var(--green); background: #2b4532; }
+.cell em { position: absolute; left: 3px; top: -3px; font-style: normal; color: var(--green); pointer-events: none; }
+#ghost { position: fixed; z-index: 10; pointer-events: none; width: 48px; height: 48px; margin: -24px 0 0 -24px; } #ghost img { width: 48px; height: 48px; image-rendering: pixelated; }
+#ghost b { position: absolute; right: -2px; bottom: -4px; font-weight: normal; text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000; }
 #window:not([hidden]) ~ #toast { left: 26%; }   /* 画面を開いている間は、見出しにかぶらない左側に出す */
