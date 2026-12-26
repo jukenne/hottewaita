@@ -13,10 +13,10 @@
     <div id="window" hidden>
       <header><h2>持ち物</h2><button id="bagClose">[TAB] とじる</button></header>
       <div class="wear"><canvas id="face" width="64" height="64" aria-hidden="true"></canvas><div id="worn" class="grid"></div><p id="stats"></p></div>
-      <div id="chestBox" hidden><h3>湧き石の箱 <button id="takeAll">全部とる</button></h3><div id="chest" class="grid"></div></div>
+      <div id="chestBox" hidden><h3><span id="boxName"></span><span><button id="stash">同じ物をしまう</button> <button id="takeAll">全部とる</button></span></h3><div id="chest" class="grid"></div></div>
       <div id="bag" class="grid"></div>
       <h3>手持ち <small>ここに入れた物を 1〜9 で持つ</small></h3><div id="hand" class="grid"></div>
-      <h2 id="makeTitle"></h2><div id="make"></div>
+      <h2 id="makeTitle"></h2><div id="tabs"></div><div id="make"></div>
     </div>
     <div id="toast" role="status"></div>
     <div id="title">

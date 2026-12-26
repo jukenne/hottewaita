@@ -20,6 +20,7 @@
     up: () => [523, 659, 784].forEach((f, i) => tone(f, f, 0.14, "triangle", 0.11, i * 0.06)),
     craft: () => [330, 330, 440, 660, 880].forEach((f, i) => tone(f, f, 0.16, i < 2 ? "square" : "triangle", i < 2 ? 0.05 : 0.12, i * 0.09)),
     level: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.2, "square", 0.05, i * 0.08)),
+    boom: () => { tone(120, 30, 0.4, "sawtooth", 0.16); tone(70, 25, 0.5, "square", 0.1); },
     wave: () => [196, 262, 330, 392, 523].forEach((f, i) => tone(f, f * 1.5, 0.28, "sawtooth", 0.045, i * 0.07)),
   };
   window.HWSound = {

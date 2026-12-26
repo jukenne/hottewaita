@@ -2,13 +2,13 @@
 // 通信のことは知らない（send という関数だけを受け取る）ので、テストからそのまま動かせる
 "use strict";
 const WD = require("../shared/world.js"), SIM = require("../shared/sim.js");
-const { TILE, W, H, idx, isSolid, get } = WD;
+const { TILE, W, H, idx, blocksPeople, get } = WD;
 
 const SEND_EVERY = 3;                          // 3/60秒ごと＝1秒に20回配る
 const VIEW = { x: 27 * TILE, y: 18 * TILE };   // この範囲の敵・落とし物・出来事だけを配る（画面は 40×22 マス）
 const MAX_ONLINE = 10, MAX_PEOPLE = 40, IDLE = 90;
-const PRIVATE = new Set(["found", "unlock", "wave", "waveEnd", "coreUp", "craft", "tooHard", "wake", "full", "pick", "equip"]);   // 本人だけに見せる知らせ
-const GUESSED = new Set(["move", "quick", "takeAll", "equip"]);   // 画面側が先に動かしておく操作（知らせも画面側で出ている）
+const PRIVATE = new Set(["found", "unlock", "wave", "waveEnd", "coreUp", "craft", "tooHard", "wake", "full", "pick", "equip", "notEmpty"]);   // 本人だけに見せる知らせ
+const GUESSED = new Set(["move", "quick", "takeAll", "equip", "stash"]);   // 画面側が先に動かしておく操作（知らせも画面側で出ている）
 const ROOM = 600;   // 動いてよい距離のたくわえ（ドット）。時間でたまり、動いた分だけ減る。通信が一瞬止まって、位置がまとめて届いても押し戻さない
 const r1 = (v) => Math.round(v * 10) / 10;
 
@@ -44,7 +44,7 @@ function createGame(s) {
     p.name = name; p.remote = true; p.tp = (p.tp || 0) + 1;
     const c = { pid, key, send, input: {}, last: s.time, ack: 0, ev: [], me: "", posAt: s.time, room: ROOM };
     conns.set(pid, c);
-    send({ t: "welcome", id: pid, world: s.seed, time: s.time, tiles: s.tiles.map((t) => String.fromCharCode(48 + t)).join(""), ground: s.ground, home: s.home, lairs: lairList() });
+    send({ t: "welcome", id: pid, world: s.world, time: s.time, tiles: s.tiles.map((t) => String.fromCharCode(48 + t)).join(""), ground: s.ground, home: s.home, lairs: lairList() });
     return { pid, old };
   }
   function leave(pid, send) {
@@ -69,7 +69,7 @@ function createGame(s) {
     const way = Math.hypot(m.x - p.x, m.y - p.y);
     c.room = Math.min(ROOM, c.room + (s.time - c.posAt) * 10); c.posAt = s.time;
     const far = way > c.room;
-    if (far || m.x < 0 || m.y < 0 || m.x > W * TILE - p.w || m.y > H * TILE - p.h || isSolid(get(s.tiles, Math.floor((m.x + 6) / TILE), Math.floor((m.y + 7) / TILE)))) { p.tp++; return; }
+    if (far || m.x < 0 || m.y < 0 || m.x > W * TILE - p.w || m.y > H * TILE - p.h || blocksPeople(get(s.tiles, Math.floor((m.x + 6) / TILE), Math.floor((m.y + 7) / TILE)))) { p.tp++; return; }
     c.room -= way;
     p.x = m.x; p.y = m.y; p.vx = Math.max(-8, Math.min(8, m.vx)); p.vy = Math.max(-10, Math.min(10, m.vy)); p.ground = m.g === 1;
     if (m.k === 1 || m.k === -1) p.dir = m.k;
@@ -79,9 +79,12 @@ function createGame(s) {
   const isStr = (...a) => a.every((v) => typeof v === "string" && v.length < 16);
   const ACTS = {
     move: (id, a) => isStr(a[0], a[1]) && SIM.move(s, id, a[0], a[1], a[2]),
-    quick: (id, a) => isStr(a[0]) && SIM.quick(s, id, a[0]),
+    quick: (id, a) => isStr(a[0]) && SIM.quick(s, id, a[0], a[1]),
     equip: (id, a) => isStr(a[0]) && SIM.equip(s, id, a[0]),
-    takeAll: (id) => SIM.takeAll(s, id),
+    takeAll: (id, a) => SIM.takeAll(s, id, a[0]),
+    stash: (id, a) => SIM.stash(s, id, a[0]),
+    use: (id, a) => isStr(a[0]) && SIM.use(s, id, a[0]),
+    open: (id, a) => { conns.get(id).box = Number.isInteger(a[0]) ? a[0] : null; },   // どのチェストを開いているか。中身は開いている人にだけ配る
     craft: (id, a) => isStr(a[0]) && SIM.craft(s, id, a[0]),
     upgrade: (id) => SIM.upgradeCore(s, id),
     place: (id, a) => isStr(a[2]) && SIM.place(s, id, a[0], a[1], a[2], a[3]),
@@ -100,7 +103,7 @@ function createGame(s) {
   function spread(list) {
     for (const e of list) {
       if (e.type === "jump") continue;
-      const tile = ["chip", "dug", "place", "tooHard", "lair"].includes(e.type), src = s.players[e.who];
+      const tile = ["chip", "dug", "place", "tooHard", "lair", "boom", "notEmpty"].includes(e.type), src = s.players[e.who];
       const x = e.x === undefined ? src && src.x : tile ? e.x * TILE : e.x, y = e.y === undefined ? src && src.y : tile ? e.y * TILE : e.y;
       for (const c of conns.values()) {
         const p = s.players[c.pid];
@@ -139,7 +142,7 @@ function createGame(s) {
       if (c.ev.length) { msg.ev = c.ev; c.ev = []; }
       // 持ち物などは、変わったときだけ
       if (!c.rate || s.time - c.rateAt > 120) { c.rate = l ? SIM.income(s, c.pid) : null; c.rateAt = s.time; }
-      const own = { ack: c.ack, slots: p.slots, gear: p.gear, found: p.found, did: p.did, unlocked: p.unlocked, collected: p.collected, waves: p.waves, chest: l ? l.chest : null, rate: l ? c.rate : null };
+      const own = { ack: c.ack, slots: p.slots, gear: p.gear, found: p.found, did: p.did, unlocked: p.unlocked, collected: p.collected, waves: p.waves, chest: l ? l.chest : null, rate: l ? c.rate : null, box: SIM.boxNear(s, c.pid, c.box) ? { i: c.box, slots: s.chests[c.box] } : null };
       const str = JSON.stringify(own);
       if (str !== c.me) { c.me = str; msg.own = own; }
       c.send(msg);

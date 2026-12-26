@@ -32,10 +32,15 @@
       ".ssssssssssssss.", ".ssssskkssskkss.", ".sSsssykssskyss.", ".ssssssssssssss.", ".sSssssskksssSs.", "..ssSsssssssss..",
       "..SsssssssSssS..", "...SSssssssSS...", ".....SSSSSS.....", "................",
     ],
+    bat: [
+      "................", "................", "...v........v...", "...vv......vv...", "...vvvvvvvvvv...", "VV.vvvvvvvvvv.VV",
+      "VVVvvyvvvvyvvVVV", "VVVvvkvvvvkvvVVV", "VVVVvvvvvvvvVVVV", "VV.VvvwvvwvvV.VV", "V...vvvvvvvv...V", "......vvvv......",
+      "................", "................", "................", "................",
+    ],
   };
   const TINT = { 1: null, 2: { g: "#ffb45a", G: "#cf6d2e", c: "#ff9fc4", C: "#d6528c", s: "#9aa3b5", S: "#6b7388" }, 3: { g: "#b58cff", G: "#7a55d6", c: "#ffe27a", C: "#e09b2d", s: "#8a6f9e", S: "#5c4672" } };
   // よろいの段階で、ヘルメット(y,o)と胴(r)の色が変わる
-  const SUIT = [null, { y: "#e8915a", o: "#a8552f", r: "#c96f3e" }, { y: "#fff0a0", o: "#e0b23a", r: "#f2d25c" }, { y: "#9a6bff", o: "#5a34b8", r: "#6b3fd0" }];
+  const SUIT = [null, { y: "#e8915a", o: "#a8552f", r: "#c96f3e" }, { y: "#fff0a0", o: "#e0b23a", r: "#f2d25c" }, { y: "#9a6bff", o: "#5a34b8", r: "#6b3fd0" }, { y: "#e9fffb", o: "#5cc9c4", r: "#3aa7b8" }];
   const cache = {};
   function get(name, opt) {
     const o = opt || {}, key = [name, o.flip ? 1 : 0, o.lv || 1, o.white ? 1 : 0, o.suit || 0].join();

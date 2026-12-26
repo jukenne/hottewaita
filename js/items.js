@@ -5,8 +5,10 @@
   const C = {
     f: "#c78d56", e: "#9c6a45", E: "#744a33", t: "#d5dae6", s: "#9aa3b5", S: "#6b7388", g: "#8fd45a", G: "#5fa53f", w: "#fff6e0",
     c: "#8fe3f0", C: "#4aa8d8", h: "#c08a5c", H: "#7a5038", D: "#e6d8ff", v: "#a877ff", V: "#6b43c4", B: "#5b4a78", q: "#d8fbff", m: "#5fd0d6", M: "#2f7fa8",
+    r: "#e2574c", R: "#8a3434", o: "#f08a3c", y: "#ffd257", k: "#2b2433", K: "#453a52", p: "#ff9fc4",
   };
-  const METAL = [["#e0b07a", "#b07a48", "#74492c"], ["#ffc9a0", "#e57f45", "#9f4c24"], ["#fffbe0", "#f9d650", "#bd8a2c"], ["#dcc6ff", "#955ff5", "#512cab"]];
+  const METAL = [["#e0b07a", "#b07a48", "#74492c"], ["#ffc9a0", "#e57f45", "#9f4c24"], ["#fffbe0", "#f9d650", "#bd8a2c"], ["#dcc6ff", "#955ff5", "#512cab"], ["#ffffff", "#8df0e6", "#2f8fa6"]];
+  const IRON = ["#f0f3fa", "#a9b4c8", "#5e6a82"], HANE = ["#c7b2f2", "#7a62b8", "#413066"];
   const CLOTH = ["#f08a7c", "#c9544c", "#8a3434"];
   const ART = {
     soil: [4, ".....ffee.......", "...ffeeeeee.....", "..feeeEeeeee....", "..eeeeeeeeEeE...", ".feEeeeeeeeeEE..", ".eeeeeeEeeeeEE..", ".eeeEeeeeeEeEE..", "..EeeeeeeeeEE...", "...EEEEEEEEE...."],
@@ -30,19 +32,60 @@
     armor: [2, "..111......222..", ".11122....22223.", ".11122211222223.", ".11122222222223.", ".122.222222.233.", ".12..122222..33.", ".....122222.....", ".....333333.....", ".....122222.....", ".....122222.....", ".....122223.....", ".....233333....."],
     boots: [3, "..1112...1112...", "..1122...1122...", "..1122...1122...", "..1122...1122...", "..1122...1122...", "..11222..11222..", "..112222.112222.", "..112222.112222.", "..333333.333333."],
   };
+  // あとから足した絵。右側の空きは自動でうめる
+  Object.assign(ART, {
+    wood: [4, "....eeeeeeee", "...eEeeeeEeff", "..eeeeEeeeefhhf", "..eEeeeeeeefhEf", "..eeeeeEeeefhhf", "...eEeeeeeEeff", "....EEEEEEEE"],
+    star: [2, ".......1", ".......11", "......112", "......1122", ".11111112222222", "..111112222222", "...1111222223", ".....11222233", ".....11222233", "....1112222233", "....112233.2233", "...1123.....233", "...13.........3"],
+    feather: [2, "...........11", ".........11122", "........111222", ".......1111223", "......11112223", ".....111122233", ".....11122223", "....11122233", "....1122223", "...31222233", "...3322233", "..33.333", "..3", ".3"],
+    potion: [2, "......hhhh", "......hhhh", "......qqqq", ".......qq", "......q..q", ".....q....q", "....qccccccq", "...qcwcccccCq", "...qcwcccccCq", "...qccccccCCq", "....qccccCCq", ".....qqqqqq"],
+    bomb: [1, "...........oy", "..........hyw", ".........h.o", "........hh", "......ssss", "....kkkkkkkk", "...kkwwkkkkkk", "..kkwwkkkkkkkk", "..kkwkkkkkkkkk", "..kkkkkkkkkkkK", "..kkkkkkkkkkKK", "...kkkkkkkkKK", "....kkkkkKKK", "......KKKK"],
+    horn: [3, ".............ww", "...........wwww", ".........wwffww", ".......wwffffw", ".hh..wwfffffe", ".hhwwffffffee", "..hwffffffee", "...effffeee", "....eeeee"],
+    torch: [1, ".......r", "......ro", "......ooo", ".....ooyo", ".....oyyoo", ".....oywyo", "......oyo", "......HHH", ".......hH", ".......hH", ".......hH", ".......hH", ".......hH", ".......hH"],
+    lantern: [1, "......SSSS", ".....S....S", ".....S....S", "....SSSSSSSS", "...SSSSSSSSSS", "....SyyyyyyS", "....SywwyyoS", "....SywwyyoS", "....SyyyyooS", "....SyyyoooS", "...SSSSSSSSSS", "....SSSSSSSS"],
+    chest: [3, "..ffffffffffff", ".feeeeeeeeeeeeE", ".feeeeeeeeeeeeE", ".feeeeeeeeeeeeE", ".EEEEEEyyEEEEEE", ".feeeeeyyeeeeeE", ".feeeeeEEeeeeeE", ".feeeeeeeeeeeeE", ".feeeeeeeeeeeeE", ".feeeeeeeeeeeeE", ".EEEEEEEEEEEEEE"],
+    ichest: [3, "..tttttttttttt", ".tssssssssssssS", ".tssSssssssSssS", ".tssssssssssssS", ".SSSSSSyySSSSSS", ".tsssssyysssssS", ".tsssssSSsssssS", ".tssSssssssSssS", ".tssssssssssssS", ".tssssssssssssS", ".SSSSSSSSSSSSSS"],
+    cot: [6, "E", "Ewwww", "Ewwwwrrrrrrrrr", "Ewwwrrrrrrrrrrr", "ERRRRRRRRRRRRRRE", "EeeeeeeeeeeeeeeE", "EEEEEEEEEEEEEEEE", "EE............EE", "EE............EE"],
+    table: [6, ".ffffffffffffff", "eeeeeeeeeeeeeeee", "EEEEEEEEEEEEEEEE", "...eE......eE", "...eE......eE", "...eE......eE", "...eE......eE", "...eE......eE", "...eE......eE"],
+    chair: [2, "...fe", "...fe", "...fe", "...fe", "...fe", "...fe", "...ffffffffe", "...eeeeeeeeE", "...EEEEEEEEE", "...eE....eE", "...eE....eE", "...eE....eE", "...eE....eE"],
+    flower: [2, "......pp", ".....pppp.pp", "....ppyyppyyp", ".....pppp.pp", "......pp..G", ".......G.GG", "....gg.GGG", ".....ggGG.gg", ".......Ggg", "....oooooooo", "....ooooooorr", ".....ooooor", ".....oooorr", "......rrrr"],
+    charm: [1, "......hhhh", ".....h....h", "....h......h", "....h......h", ".....h....h", "......hhhh", "......3223", ".....311223", "....31122223", "....31222223", "....32222233", ".....322233", "......3333"],
+  });
+  for (const a of Object.values(ART)) for (let i = 1; i < a.length; i++) a[i] = a[i].padEnd(16, ".");
+  // 1マスを埋めるブロックの模様。世界に置いた絵とアイテムの絵の両方に使う。r(色, x, y, 幅, 高さ)
+  const boards = (a, b, c) => (r) => { r(a, 0, 0, 16, 16); for (let y = 0; y < 16; y += 4) { r(b, 0, y, 16, 1); r(c, 0, y + 3, 16, 1); r(c, y % 8 ? 4 : 11, y, 1, 4); } };
+  const bricks = (a, b, c) => (r) => { r(c, 0, 0, 16, 16); for (let y = 0; y < 4; y++) for (let x = -1; x < 2; x++) { const px = x * 8 + (y % 2 ? 4 : 0), x0 = Math.max(0, px), x1 = Math.min(16, px + 7); if (x1 > x0) { r(a, x0, y * 4, x1 - x0, 3); r(b, x0, y * 4, x1 - x0, 1); } } };
+  const TEX = {
+    plank: boards("#c08a5c", "#d9a876", "#8d5f3d"), brick: bricks("#959db3", "#b5bccd", "#5d6478"), clay: bricks("#b9573f", "#d67a5c", "#6f3026"),
+    kawara: (r) => { r("#35507e", 0, 0, 16, 16); for (let y = 0; y < 16; y += 8) for (let x = 0; x < 16; x += 8) { r("#4d70a8", x + 1, y, 6, 5); r("#7a9fd2", x + 2, y, 2, 4); r("#22365a", x, y + 6, 8, 2); r("#4d70a8", x + 2, y + 5, 4, 1); } },
+    glass: (r) => { r("#bff2ff44", 0, 0, 16, 16); r("#d8f8ff", 0, 0, 16, 1); r("#d8f8ff", 0, 0, 1, 16); r("#7fb8cc", 0, 15, 16, 1); r("#7fb8cc", 15, 0, 1, 16); for (let i = 0; i < 6; i++) r("#ffffffbb", 9 - i, 3 + i, 2, 1); },
+    lamp: (r) => { r("#c98f2e", 0, 0, 16, 16); r("#ffd95e", 1, 1, 14, 14); r("#fff3b0", 3, 3, 10, 10); r("#fffef0", 5, 5, 4, 4); r("#c98f2e", 7, 0, 2, 2); r("#c98f2e", 7, 14, 2, 2); },
+    woodwall: boards("#6a4a38", "#75543f", "#523829"), stonewall: bricks("#4d5265", "#575d72", "#393d4d"),
+    door: (r) => { r("#6b432c", 1, 0, 14, 16); r("#a8734a", 2, 0, 12, 16); r("#8d5f3d", 7, 0, 2, 16); r("#c9956a", 3, 2, 3, 12); r("#c9956a", 10, 2, 3, 12); r("#ffd257", 11, 7, 2, 2); },
+    ladder: (r) => { r("#a56d3b", 2, 0, 2, 16); r("#a56d3b", 12, 0, 2, 16); for (const y of [2, 7, 12]) { r("#d9a876", 3, y, 10, 2); r("#7a4f2c", 3, y + 2, 10, 1); } },
+  };
+  const paint = (g, key, x, y) => TEX[key]((c, a, b, w, h) => { g.fillStyle = c; g.fillRect(x + a, y + b, w, h); });
   // どのアイテムが、どの形・どの色か
   const LOOK = {
     copper: ["nugget", METAL[1]], hikari: ["crystal", METAL[2]], yami: ["crystal", METAL[3]],
     w0: ["shovel", METAL[0]], w1a: ["sword", METAL[1]], w1b: ["spear", METAL[1]], w2a: ["sword", METAL[2]], w2b: ["hammer", METAL[2]], w3a: ["dual", METAL[3]], w3b: ["scythe", METAL[3]],
     a0: ["armor", CLOTH], b0: ["boots", CLOTH], p0: ["pick", METAL[0]],
   };
-  for (const i of [1, 2, 3]) { LOOK["p" + i] = ["pick", METAL[i]]; LOOK["a" + i] = ["armor", METAL[i]]; LOOK["b" + i] = ["boots", METAL[i]]; }
+  Object.assign(LOOK, { iron: ["nugget", IRON], hoshi: ["star", METAL[4]], hane: ["feather", HANE], w2c: ["spear", IRON], w4a: ["sword", METAL[4]], w4b: ["hammer", METAL[4]],
+    m0: ["charm", ["#c9b9a0", "#94836c", "#5f5242"]], m1a: ["charm", ["#ffb0a8", "#e2574c", "#7c2a2a"]], m2a: ["charm", ["#ddffff", "#69cfe6", "#2c7596"]], m2b: ["charm", METAL[2]], m3a: ["charm", HANE], m3b: ["charm", ["#ffd2a0", "#f08a3c", "#94401c"]], m4a: ["charm", METAL[4]] });
+  for (const i of [1, 2, 3, 4]) { LOOK["p" + i] = ["pick", METAL[i]]; LOOK["a" + i] = ["armor", METAL[i]]; LOOK["b" + i] = ["boots", METAL[i]]; }
 
   const cache = {}, urls = {};
   // shadow: 作り方をまだ知らない物は、形だけの影で見せる
   function icon(key, shadow) {
     const id = key + (shadow ? "?" : "");
     if (cache[id]) return cache[id];
+    if (TEX[key]) {   // ブロックは、ひとまわり小さくしてふちを付ける
+      const c = document.createElement("canvas"), g = c.getContext("2d"), t = document.createElement("canvas");
+      c.width = c.height = t.width = t.height = 16; paint(t.getContext("2d"), key, 0, 0);
+      g.fillStyle = "#1d1424"; if (key !== "ladder") g.fillRect(1, 1, 14, 14);
+      g.drawImage(t, 0, 0, 12, 12, 2, 2, 12, 12);
+      return (cache[id] = c);
+    }
     const [shape, metal] = LOOK[key] || [key, METAL[0]], art = ART[shape], c = document.createElement("canvas"), g = c.getContext("2d");
     c.width = c.height = 16;
     const at = (x, y) => { const row = art[y - art[0] + 1]; return y >= art[0] && row && row[x] !== "." ? row[x] : ""; };
@@ -59,9 +102,9 @@
   function check(keys) {
     const bad = [];
     for (const [k, a] of Object.entries(ART)) { if (a[0] + a.length - 1 > 16) bad.push(k + ": 行が多い"); a.slice(1).forEach((r, i) => { if (r.length !== 16) bad.push(`${k} ${i + 1}行目: ${r.length}文字`); for (const ch of r) if (ch !== "." && !"123".includes(ch) && !C[ch]) bad.push(k + ": 色のない文字 " + ch); }); }
-    for (const k of keys) if (!ART[(LOOK[k] || [k])[0]]) bad.push(k + ": 絵がない");
+    for (const k of keys) if (!TEX[k] && !ART[(LOOK[k] || [k])[0]]) bad.push(k + ": 絵がない");
     return bad;
   }
-  const api = { icon, url, check };
+  const api = { icon, url, check, paint, TEX };
   if (typeof module !== "undefined") module.exports = api; else window.HWItems = api;
 })();

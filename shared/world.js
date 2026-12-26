@@ -2,13 +2,18 @@
 (function (root) {
   "use strict";
   const TILE = 16, W = 160, H = 96, SKY = 14;   // SKY より上はずっと空
-  // SOIL〜BED と鉱石（COPPER 銅・ORE ひかり石・YAMI やみ水晶）は壁。PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）・BENCH（作業台）はすり抜ける
-  const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8, COPPER: 9, YAMI: 10, BENCH: 11 };
+  // SOIL〜BED と鉱石（COPPER 銅・IRON 鉄・ORE ひかり石・YAMI やみ水晶・HOSHI ほしのかけら）、建築ブロック（PLANK〜LAMP）は壁。DOOR は敵にだけ壁。
+  // PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）・BENCH（作業台）はすり抜ける
+  const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8, COPPER: 9, YAMI: 10, BENCH: 11,
+    IRON: 12, HOSHI: 13, TRUNK: 14, LEAF: 15, PLANK: 16, BRICK: 17, CLAY: 18, GLASS: 19, KAWARA: 20, LAMP: 21, WOODWALL: 22, STONEWALL: 23, DOOR: 24, LADDER: 25,
+    TORCH: 26, LANTERN: 27, CHEST: 28, ICHEST: 29, COT: 30, TABLE: 31, CHAIR: 32, FLOWER: 33, BOMB: 34 };
+  const SOLID = new Uint8Array(64);
+  for (const k of ["SOIL", "ROCK", "BED", "ORE", "COPPER", "YAMI", "IRON", "HOSHI", "PLANK", "BRICK", "CLAY", "GLASS", "KAWARA", "LAMP", "DOOR"]) SOLID[T[k]] = 1;
   // 深さの層。top はその層が始まる行。hard は土や岩の硬さの倍率。mobs は自然に湧く敵の割合
   const LAYERS = [
     { name: "地上と浅い土", top: 0, lv: 1, hard: 1, mobs: { slime: 1 } },
     { name: "しめった洞窟", top: 40, lv: 2, hard: 1.8, mobs: { slime: 0.45, jelly: 0.35, roller: 0.2 } },
-    { name: "ふかい闇", top: 68, lv: 3, hard: 3, mobs: { slime: 0.25, jelly: 0.4, roller: 0.35 } },
+    { name: "ふかい闇", top: 68, lv: 3, hard: 3, mobs: { slime: 0.2, jelly: 0.3, roller: 0.28, bat: 0.22 } },
   ];
   const layerAt = (y) => (y >= LAYERS[2].top ? 2 : y >= LAYERS[1].top ? 1 : 0);
   // 湧き石のレベルごとの届く範囲（中心から何マスか）
@@ -26,13 +31,58 @@
   const idx = (x, y) => y * W + x;
   const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
   const get = (tiles, x, y) => (inside(x, y) ? tiles[idx(x, y)] : T.BED);
-  const isSolid = (t) => t === T.SOIL || t === T.ROCK || t === T.BED || t === T.ORE || t === T.COPPER || t === T.YAMI;
+  const isSolid = (t) => SOLID[t] === 1;
+  const blocksPeople = (t) => SOLID[t] === 1 && t !== T.DOOR;   // ドアは、人と落とし物だけ通れる
+  const isWall = (t) => t === T.WOODWALL || t === T.STONEWALL;   // 背景のかべ。通り抜けられ、敵が湧かない
   // 立てる場所：足もとが床で、頭の上までの2マスが空いている（足場を詰めこんだり、トゲ玉を置いたマスは数えない）
-  const open = (tiles, x, y) => { const t = get(tiles, x, y); return !isSolid(t) && t !== T.PLAT && t !== T.TRAP; };
+  const open = (tiles, x, y) => { const t = get(tiles, x, y); return !isSolid(t) && t !== T.PLAT && t !== T.TRAP && !isWall(t); };
   const standable = (tiles, x, y) => {
     const below = get(tiles, x, y + 1);
     return (isSolid(below) || below === T.PLAT) && open(tiles, x, y) && open(tiles, x, y - 1);
   };
+
+  // 木：幹 h マスと葉。まわりが空いていて、根もとが土のときだけ植わる。戻り値は変えたマス（植えられなければ null）
+  const treeTiles = (t) => {
+    const out = [];
+    for (let k = 0; k < t.h; k++) out.push([t.x, t.y - k, T.TRUNK]);
+    for (let dy = 0; dy < 3; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + (dy === 2 ? 1 : 0) + (dy === 0 && dx ? 1 : 0) < 3 && !(dy === 0 && !dx)) out.push([t.x + dx, t.y - t.h + 1 - dy, T.LEAF]);
+    return out;
+  };
+  function plant(tiles, t) {
+    const list = treeTiles(t);
+    if (get(tiles, t.x, t.y + 1) !== T.SOIL || list.some(([x, y]) => get(tiles, x, y) !== T.AIR)) return null;
+    for (const [x, y, k] of list) tiles[idx(x, y)] = k;
+    return list;
+  }
+
+  const STAR_TOP = 84;   // ほしのかけらが出る、いちばん深いところ
+  // 鉱石：層ごとに採れる物がちがう。2〜4こかたまりで、洞窟の壁ぎわに多い
+  function addVein(tiles, ground, R, tile, count, top, bottom, ok) {
+    let left = count;
+    for (let n = 0; n < 60000 && left > 0; n++) {
+      let x = 1 + Math.floor(R() * (W - 2)), y = top + Math.floor(R() * (bottom - top));
+      const soil = (a, b) => b >= top && b < bottom && b > ground[a] + 2 && (get(tiles, a, b) === T.SOIL || get(tiles, a, b) === T.ROCK) && (!ok || ok(a, b));
+      if (!soil(x, y)) continue;
+      const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => get(tiles, x + dx, y + dy) === T.AIR);
+      if (!near && R() > 0.05) continue;
+      for (let k = 1 + Math.floor(R() * 4); k > 0 && left > 0; k--) {
+        if (soil(x, y)) { tiles[idx(x, y)] = tile; left--; }
+        if (R() < 0.5) x = Math.max(1, Math.min(W - 2, x + (R() < 0.5 ? 1 : -1))); else y += R() < 0.5 ? 1 : -1;
+      }
+    }
+  }
+  // あとから足した鉱石と木。前の版の世界にも、いまの地形を見て足せる。ok(x, y) が false のマスには鉱石を置かない
+  function enrich(tiles, ground, home, R, ok) {
+    addVein(tiles, ground, R, T.IRON, 130, SKY + 18, LAYERS[2].top, ok);
+    addVein(tiles, ground, R, T.HOSHI, 64, STAR_TOP, H - 1, ok);
+    const trees = [];
+    for (let x = 3; x < W - 3; x++) {
+      if (Math.abs(x - home.x) < 5 || (x > home.x + 5 && x < home.x + 31) || R() > 0.45) continue;
+      const tree = { x, y: ground[x] - 1, h: 3 + Math.floor(R() * 3) };
+      if (plant(tiles, tree)) { trees.push(tree); x += 4; }
+    }
+    return trees;
+  }
 
   function generate(seed) {
     const r = { seed }, R = () => rng(r);
@@ -72,29 +122,16 @@
       const x = home.x + 7 + i, y = ground[home.x] + Math.floor(i * 0.75) - 1;
       for (let k = -2; k <= 1; k++) if (inside(x, y + k)) tiles[idx(x, y + k)] = T.AIR;
     }
-    // 鉱石：層ごとに採れる物がちがう。2〜4こかたまりで、洞窟の壁ぎわに多い
-    const vein = (tile, count, top, bottom) => {
-      let left = count;
-      for (let n = 0; n < 60000 && left > 0; n++) {
-        let x = 1 + Math.floor(R() * (W - 2)), y = top + Math.floor(R() * (bottom - top));
-        const soil = (a, b) => b >= top && b < bottom && b > ground[a] + 2 && (get(tiles, a, b) === T.SOIL || get(tiles, a, b) === T.ROCK);
-        if (!soil(x, y)) continue;
-        const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => get(tiles, x + dx, y + dy) === T.AIR);
-        if (!near && R() > 0.05) continue;
-        for (let k = 1 + Math.floor(R() * 4); k > 0 && left > 0; k--) {
-          if (soil(x, y)) { tiles[idx(x, y)] = tile; left--; }
-          if (R() < 0.5) x = Math.max(1, Math.min(W - 2, x + (R() < 0.5 ? 1 : -1))); else y += R() < 0.5 ? 1 : -1;
-        }
-      }
-    };
+    const vein = (...a) => addVein(tiles, ground, R, ...a);
     vein(T.COPPER, 110, SKY + 6, LAYERS[1].top);
     vein(T.ORE, 110, LAYERS[1].top + 2, H - 1);
     vein(T.YAMI, 80, LAYERS[2].top + 2, H - 1);
     // 自然の水ごけ
     for (let y = LAYERS[1].top; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (tiles[idx(x, y)] === T.AIR && standable(tiles, x, y) && R() < 0.06) tiles[idx(x, y)] = T.MOSS;
+    const trees = enrich(tiles, ground, home, R);   // 必ず最後に（途中に入れると、同じ種でも地形が変わる）
     for (let y = 0; y < H; y++) { tiles[idx(0, y)] = T.BED; tiles[idx(W - 1, y)] = T.BED; }
     for (let x = 0; x < W; x++) tiles[idx(x, H - 1)] = T.BED;
-    return { tiles, ground, home };
+    return { tiles, ground, home, trees };
   }
 
   // 放置部屋の見立て：湧き石からつながっている空間を調べ、広さ・段数・水ごけ・トゲ玉から湧き方を決める
@@ -127,7 +164,7 @@
     };
   }
 
-  const api = { TILE, W, H, SKY, T, LAYERS, CORE_RANGE, layerAt, rng, idx, inside, get, isSolid, standable, generate, analyze };
+  const api = { TILE, W, H, SKY, T, LAYERS, CORE_RANGE, layerAt, rng, idx, inside, get, isSolid, blocksPeople, isWall, standable, treeTiles, plant, enrich, generate, analyze };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWWorld = api;
 })(typeof window !== "undefined" ? window : globalThis);

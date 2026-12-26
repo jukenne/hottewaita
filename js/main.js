@@ -29,12 +29,12 @@
   // 持ち物の並べ替えなどは、みんなで遊ぶときもまず手もとで動かし（待たされない）、同じ操作をサーバーへ送る。
   // 作る・置く・強くするは、結果をサーバーが決める
   const act = (k, ...a) => {
-    if (!NET) return { move: SIM.move, quick: SIM.quick, equip: SIM.equip, takeAll: SIM.takeAll, craft: SIM.craft, upgrade: SIM.upgradeCore, place: SIM.place }[k](s, ME, ...a);
+    if (!NET) return { move: SIM.move, quick: SIM.quick, equip: SIM.equip, takeAll: SIM.takeAll, stash: SIM.stash, use: SIM.use, open: () => 0, craft: SIM.craft, upgrade: SIM.upgradeCore, place: SIM.place }[k](s, ME, ...a);
     if (!HWNet.live) return 0;
     HWNet.act(k, a);
-    return ["move", "quick", "equip", "takeAll"].includes(k) ? SIM[k](s, ME, ...a) : 0;
+    return ["move", "quick", "equip", "takeAll", "stash"].includes(k) ? SIM[k](s, ME, ...a) : 0;
   };
-  const seenKey = () => "hw.seen." + s.seed + "." + ME;
+  const seenKey = () => "hw.seen." + s.world + "." + ME;
   const save = () => { if (NET) { try { if (HWNet.live) localStorage.setItem(seenKey(), packSeen()); } catch (e) { /* 地図が残らないだけ */ } return; } try { localStorage.setItem(SAVE, JSON.stringify({ at: Date.now(), world: SIM.save(s), seen: packSeen() })); } catch (e) { /* 保存できなくても遊べる */ } };
   const me = () => s.players[ME], lair = () => s.lairs[ME];
 
@@ -63,7 +63,9 @@
   cv.addEventListener("pointermove", point);
   cv.addEventListener("pointerleave", () => { spot = mouse = null; });
   cv.addEventListener("pointerdown", (e) => { point(e); if (e.button === 0) held.l = true; if (e.button === 2) { const t = get(s.tiles, mouse.x, mouse.y), h = inHand();
-      if ((t === T.BENCH || (t === T.CORE && SIM.chestNear(s, ME))) && SIM.inReach(me(), mouse.x, mouse.y)) toggleBag(true);
+      if (isBox(t) && SIM.inReach(me(), mouse.x, mouse.y)) openBox(mouse.y * W + mouse.x);
+      else if (h && SIM.USE[h.k]) { if (act("use", "s" + sel)) events(); else if (h.k === "potion" && me().hp >= SIM.stats(me()).hp) toast("体力はもう満タン"); }
+      else if ((t === T.BENCH || (t === T.CORE && SIM.chestNear(s, ME))) && SIM.inReach(me(), mouse.x, mouse.y)) toggleBag(true);
       else if (h && SIM.GEAR[h.k]) { if (act("equip", "s" + sel)) { events(); toast(`${SIM.nameOf(h.k)}を身につけた`); } }   // 手持ちの装備は右クリックで着替え
       else { held.r = true; putDown(); }   // 素早いクリックでも置けるよう、押した瞬間に1つ置く
     } });
@@ -72,7 +74,11 @@
   cv.addEventListener("wheel", (e) => { sel = (sel + (e.deltaY > 0 ? 1 : HANDS - 1)) % HANDS; e.preventDefault(); }, { passive: false });
 
   // step の外で起きたことは、その場で演出に回す（次の step で消えるため）
-  const toggleBag = (on) => { $("window").hidden = on === undefined ? !$("window").hidden : !on; hold = null; drawGhost(); bagKey = ""; bagPanel(); };
+  let boxAt = null;   // 開いているチェスト（マスの番号）
+  const isBox = (t) => t === T.CHEST || t === T.ICHEST;
+  const openBox = (i) => { boxAt = i; act("open", i); toggleBag(true); };
+  const closeBox = () => { if (boxAt === null) return; boxAt = null; act("open", null); };
+  const toggleBag = (on) => { $("window").hidden = on === undefined ? !$("window").hidden : !on; if ($("window").hidden) closeBox(); hold = null; drawGhost(); bagKey = ""; bagPanel(); };
   const upgrade = () => { if (act("upgrade")) events(); };
   let putAt = "", putTime = 0;
   function putDown() {   // 手に持った物を置く。サーバーの返事を待つ間に、同じマスへ何度も頼まない
@@ -94,7 +100,7 @@
     $("joinNote").textContent = ""; connecting(true);
     HWNet.join(name, pass, {
       welcome(world, id) {
-        const again = s.seed === world.seed && ME === id;   // 切れてつなぎなおした
+        const again = s.world === world.world && ME === id;   // 切れてつなぎなおした
         s = world; ME = id; hold = null;
         if (!again) { done.clear(); goal = -1; layer = -1; seen = new Uint8Array(W * H); try { unpackSeen(localStorage.getItem(seenKey()) || ""); localStorage.setItem("hw.who", JSON.stringify([name, pass])); } catch (e) { /* 次も入力してもらう */ } }
         document.activeElement.blur(); connecting(false); begin(); bagKey = "";
@@ -117,7 +123,8 @@
   click("upgrade", upgrade);
   click("bagOpen", () => playing && toggleBag());
   click("bagClose", () => toggleBag(false));
-  click("takeAll", () => { if (!act("takeAll")) toast("持ち物がいっぱい"); redo(); });
+  click("takeAll", () => { if (!act("takeAll", boxAt)) toast("持ち物がいっぱい"); redo(); });
+  click("stash", () => { if (!act("stash", boxAt)) toast("箱と同じ種類の物を持っていない"); redo(); });
   click("sound", sound);
   click("reset", () => {   // 2回押しで実行（まちがい防止）
     if (Date.now() - resetArm > 3000) { resetArm = Date.now(); $("reset").textContent = "本当に消す?"; setTimeout(() => { $("reset").textContent = "さいしょから"; }, 3000); return; }
@@ -182,7 +189,7 @@
     const c = cell && SIM.at(s, ME, cell.dataset.ref);
     if (!c) return;
     const ref = cell.dataset.ref;
-    if (e.shiftKey) { if (!act("quick", ref) && !ref.startsWith("w")) toast("入る場所がない"); }
+    if (e.shiftKey) { if (!act("quick", ref, boxAt) && !ref.startsWith("w")) toast("入る場所がない"); }
     else if (right && SIM.GEAR[c.k]) act("equip", ref);
     else hold = { ref, k: c.k, n: right ? Math.ceil(c.n / 2) : c.n, drag: true };
     e.stopPropagation(); e.preventDefault(); redo();
@@ -216,7 +223,7 @@
   const SPEC = {
     weapon: [["強さ", "atk"], ["速さ", "interval", (v) => (60 / v).toFixed(1) + "回/秒", true], ["範囲", "range"], ["いちどに当たる数", "targets"]],
     pick: [["掘る速さ", "dig", (v) => v + "倍"]], armor: [["体力", "hp"]],
-    boots: [["走る速さ", "run", (v) => v + "倍"], ["ジャンプ力", "jump", (v) => v + "倍"], ["空中ジャンプ", "airJumps", (v) => v + "回"]],
+    boots: [["走る速さ", "run", (v) => v + "倍"], ["ジャンプ力", "jump", (v) => v + "倍"], ["空中ジャンプ", "airJumps", (v) => v + "回"]], charm: [],
   };
   // 装備の性能。いま着ている物と比べて、上がるなら▲、下がるなら▼
   function specHtml(key) {
@@ -237,7 +244,7 @@
     const c = SIM.at(s, ME, ref);
     if (!c) return "";
     const g = SIM.GEAR[c.k], open = !$("window").hidden, worn = ref.startsWith("w"), head = `<span class="kind">${g ? SIM.SLOTS[g.slot] : c.n + "こ"}</span><span class="t${g ? g.tier : 0}">${SIM.nameOf(c.k)}</span><br>`;
-    const how = worn ? "身につけている。別の装備と入れ替えられる" : ref.startsWith("c") ? "Shift+クリックで持ち物へ" : g ? "右クリックで身につける" : open ? "ドラッグで移動・Shift+クリックで" + (Number(ref.slice(1)) < HANDS ? "持ち物へ" : "手持ちへ") : SIM.ITEMS[c.k] ? "右クリックで置く" : "素材（置けない）";
+    const how = worn ? "身につけている。別の装備と入れ替えられる" : ref.startsWith("c") ? "Shift+クリックで持ち物へ" : g ? "右クリックで身につける" : SIM.USE[c.k] && !open ? "右クリックで使う" : ref.startsWith("b") ? "Shift+クリックで持ち物へ" : open ? "ドラッグで移動・Shift+クリックで" + (boxAt !== null ? "チェストへ" : Number(ref.slice(1)) < HANDS ? "持ち物へ" : "手持ちへ") : SIM.ITEMS[c.k] ? "右クリックで置く" : "素材（置けない）";
     return head + (g ? (g.desc ? g.desc + "<br>" : "") + specHtml(c.k) : SIM.MATERIALS[c.k].desc) + `<div class="do">${how}</div>`;
   }
   let point2 = null;
@@ -255,12 +262,14 @@
   }
   addEventListener("pointermove", (e) => { point2 = { x: e.clientX, y: e.clientY }; showTip(); drawGhost(); });
   // ---- 持ち物と、作る画面（TAB）----
-  let bagKey = "";
+  let bagKey = "", tab = "tool";
+  const TABS = [["tool", "道具", "冒険と放置部屋の道具"], ["gear", "装備", ""], ["build", "建築", "建物のブロック・かべ・ドア"], ["home", "家具", "チェスト・ベッド・かざり"]];
   function bagPanel() {
     const p = me(), near = SIM.nearBench(s, p), can = (k) => SIM.canCraft(p, k) && (SIM.recipe(k).hand || near), gearKeys = Object.keys(SIM.GEAR), has = (k) => p.gear[SIM.GEAR[k].slot] === k || SIM.count(p, k) > 0;
     $("bagOpen").classList.toggle("ready", gearKeys.some((k) => SIM.canCraft(p, k) && SIM.GEAR[k].tier > SIM.GEAR[p.gear[SIM.GEAR[k].slot]].tier) || (!p.did["make:bench"] && SIM.canCraft(p, "bench")));
     if ($("window").hidden) return;
-    const box = SIM.chestNear(s, ME), key = JSON.stringify([p.gear, p.slots, p.found, p.unlocked, near, box, hold]);
+    if (boxAt !== null && (!isBox(s.tiles[boxAt]) || !SIM.inReach(p, boxAt % W, Math.floor(boxAt / W)))) closeBox();   // 離れたら閉じる
+    const mine = boxAt === null, box = mine ? SIM.chestNear(s, ME) : SIM.boxNear(s, ME, boxAt), key = JSON.stringify([p.gear, p.slots, p.found, p.unlocked, near, box, boxAt, tab, hold]);
     if (key === bagKey) return;   // 変わったときだけ描きなおす
     bagKey = key;
     const f = $("face").getContext("2d"); f.imageSmoothingEnabled = false; f.clearRect(0, 0, 64, 64); f.drawImage(HWSprites.get("idle", { suit: SIM.GEAR[p.gear.armor].tier }), 0, -2, 64, 64);
@@ -270,13 +279,17 @@
     const names = (c, from, n) => Array.from({ length: n }, (_, i) => c + (from + i));
     fill($("worn"), Object.keys(SIM.SLOTS).map((k) => "w-" + k), "worn");
     fill($("bag"), names("s", HANDS, SIM.TUNE.bag)); fill($("hand"), names("s", 0, HANDS));
-    $("chestBox").hidden = !box; if (box) fill($("chest"), names("c", 0, box.length));
+    $("chestBox").hidden = !box; if (box) { if (bagPanel.box !== boxAt) { bagPanel.box = boxAt; $("chest").replaceChildren(); } fill($("chest"), names(mine ? "c" : `b${boxAt}-`, 0, box.length)); }
+    set($("boxName"), mine ? "湧き石の箱" : s.tiles[boxAt] === T.ICHEST ? "鉄のチェスト" : "木のチェスト"); $("stash").hidden = mine; $("chestBox").className = mine ? "" : "wood";
     set($("makeTitle"), near ? "作業台で作る" : "手で作る（点線の物は、作業台の近くで作れる）");
-    const make = JSON.stringify([near, p.found, p.unlocked, gearKeys.map(has), [...Object.keys(SIM.MAKE), ...gearKeys].map(can)]);
+    const make = JSON.stringify([tab, near, p.found, p.unlocked, gearKeys.map(has), [...Object.keys(SIM.MAKE), ...gearKeys].map(can)]);
     if (make === bagPanel.make) return;
     bagPanel.make = make;
     $("make").replaceChildren();
-    for (const [name, list] of [["道具", Object.keys(SIM.MAKE)], ...Object.keys(SIM.SLOTS).map((q) => [SIM.SLOTS[q], gearKeys.filter((k) => SIM.GEAR[k].slot === q && SIM.GEAR[k].cost)])]) {
+    const kinds = (g) => Object.keys(SIM.MAKE).filter((k) => (SIM.MAKE[k].group || "tool") === g);
+    const wear = gearKeys.some((k) => can(k) && SIM.GEAR[k].tier > SIM.GEAR[p.gear[SIM.GEAR[k].slot]].tier);
+    $("tabs").replaceChildren(...TABS.map(([id, name]) => { const b = document.createElement("button"); b.textContent = name; b.className = (id === tab ? "on" : "") + (id === "gear" && wear ? " ready" : ""); b.setAttribute("aria-pressed", id === tab); b.onclick = () => { tab = id; bagKey = ""; bagPanel(); }; return b; }));
+    for (const [name, list] of tab !== "gear" ? [[TABS.find((q) => q[0] === tab)[2], kinds(tab)]] : [...Object.keys(SIM.SLOTS).map((q) => [SIM.SLOTS[q], gearKeys.filter((k) => SIM.GEAR[k].slot === q && SIM.GEAR[k].cost)])]) {
       const group = document.createElement("div"), h = document.createElement("h3"), grid = document.createElement("div");
       h.textContent = name; grid.className = "grid";
       for (const k of list) { const ok = SIM.known(p, k); grid.append(makeCell(k, { shadow: !ok, mark: SIM.GEAR[k] && has(k), cls: !ok ? "shadow" : can(k) ? "can" : "dim" + (near || SIM.recipe(k).hand ? "" : " far") })); }
@@ -301,6 +314,7 @@
     [() => `敵を5体たおす（${Math.min(5, me().kills)}/5）`, () => me().kills >= 5],
     [() => "TABを開いて、手で作業台を作る" + need("soil", 10) + need("neba", 5), () => me().did["make:bench"] || crafted(1)],
     [() => "作業台を下の「手持ち」の枠へドラッグして、右クリックで地面に置く", () => me().did["place:bench"] || crafted(1)],
+    [() => "地上の木を左クリック長押しでたおして、作業台でチェストを作って置く" + need("wood", 10), () => me().did["place:chest"] || me().did["place:ichest"]],
     [() => "洞窟でオレンジ色に光る銅を掘る" + need("copper", 6), () => me().found.copper && (SIM.count(me(), "copper") >= 6 || crafted(1))],
     [() => "作業台の近くで、銅のつるはしを作る" + need("copper", 6) + need("neba", 6), () => SIM.GEAR[me().gear.pick].tier >= 1],
     [() => "銅の武器を作る" + need("copper", 8), () => SIM.GEAR[me().gear.weapon].tier >= 1],
@@ -313,6 +327,9 @@
     [() => "ひかりのつるはしを作る" + need("hikari", 8) + need("stone", 30), () => SIM.GEAR[me().gear.pick].tier >= 2],
     [() => "「ふかい闇」まで降りる（深さ51m）", () => me().deepest >= LAYERS[2].top - s.home.y],
     [() => "やみの武器を作る" + need("yami", 14), () => SIM.GEAR[me().gear.weapon].tier >= 3],
+    [() => "おまもりを1つ作って付ける（作る画面の「装備」）", () => SIM.GEAR[me().gear.charm].tier >= 1],
+    [() => "いちばん底（深さ66m〜）で、ほしのかけらを掘る" + need("hoshi", 8), () => me().found.hoshi && (SIM.count(me(), "hoshi") >= 8 || crafted(4))],
+    [() => "ほしの装備を作る", () => crafted(4)],
     [() => "湧き石をレベル3にする", () => lair() && lair().level >= 3],
   ];
 
@@ -320,7 +337,7 @@
     const p = me(), l = lair(), st = SIM.stats(p), y = SIM.tileY(p), lay = layerAt(y);
     if (lay !== layer) { if (playing && layer >= 0) toast(`${LAYERS[lay].name}${lay > layer ? "　敵が強くなる…!" : ""}`); layer = lay; }
     set($("layer"), LAYERS[lay].name); set($("depth"), SIM.depth(s, p) + "m");
-    if (p.wave) bar(".bar.wave", p.wave / SIM.TUNE.waveFrames, "大湧き中! 素材2倍"); else bar(".bar.wave", p.gauge / SIM.TUNE.waveKills, `${p.gauge} / ${SIM.TUNE.waveKills}体`);
+    if (p.wave) bar(".bar.wave", p.wave / SIM.TUNE.waveFrames, "大湧き中! 素材2倍"); else bar(".bar.wave", p.gauge / st.waveKills, `${p.gauge} / ${st.waveKills}体`);
     bar(".bar.hp", p.hp / st.hp, `体力 ${Math.max(0, p.hp)}/${st.hp}`);
     slots.forEach((b, i) => fillCell(b, i === sel ? "on" : ""));
     showTip();
@@ -353,7 +370,7 @@
     }
   }
 
-  const SFX = { chip: "chip", dug: "dug", place: "place", jump: "jump", hit: "hit", kill: "kill", ouch: "ouch", pick: "pick", wave: "wave", coreUp: "up", craft: "craft", collect: "up", unlock: "level", warp: "up" };
+  const SFX = { chip: "chip", dug: "dug", place: "place", jump: "jump", hit: "hit", kill: "kill", ouch: "ouch", pick: "pick", wave: "wave", coreUp: "up", craft: "craft", boom: "boom", use: "up", collect: "up", unlock: "level", warp: "up" };
   let diffFrom = null, diffTimer = 0;
   function events() {
     for (const e of s.events) {
@@ -366,8 +383,10 @@
       if (e.type === "coreUp") toast(`湧き石が Lv${e.level} になった! 部屋をもっと広げられる`);
       if (e.type === "craft") toast(SIM.GEAR[e.key] ? `${SIM.GEAR[e.key].name}を作った!` : `${SIM.nameOf(e.key)}を作った`);
       if (e.type === "full") toast("持ち物がいっぱい! いらない物を画面の外へ捨てよう");
-      if (e.type === "tooHard") toast(`かたくて掘れない… ${e.tile === T.YAMI ? "ひかりのつるはし" : "銅のつるはし"}が必要`);
-      if (e.type === "found" && ["copper", "hikari", "yami"].includes(e.k)) toast(`${SIM.MATERIALS[e.k].name}を見つけた! 新しい装備の作り方が分かった`);
+      if (e.type === "tooHard") toast(`かたくて掘れない… ${SIM.GEAR["p" + SIM.TUNE.pickNeed[e.tile]].name}が必要`);
+      if (e.type === "found" && ["copper", "iron", "hikari", "yami", "hoshi", "hane"].includes(e.k)) toast(`${SIM.MATERIALS[e.k].name}を見つけた! 新しい装備の作り方が分かった`);
+      if (e.type === "notEmpty") toast("中身が入っているチェストは壊せない。先に中を空にしよう");
+      if (e.type === "place" && e.item === "cot") toast("ここが帰る場所になった（R長押し・倒れたとき）");
       if (e.type === "unlock") toast("ひらめいた! 湧き石・トゲ玉・水ごけが作れるようになった");
       if (e.type === "wake") toast("地上で目が覚めた（なくした物はない）");
       if (e.type === "lair" && e.owner === ME) {   // 続けて掘ったぶんはまとめて見せる
@@ -382,7 +401,7 @@
 
   function cursor() {
     if (!mouse || !playing || me().down) return null;
-    const { x, y } = mouse, t = get(s.tiles, x, y), empty = t === T.AIR;
+    const { x, y } = mouse, t = get(s.tiles, x, y), empty = t === T.AIR || (HWWorld.isWall(t) && !!item() && !HWWorld.isWall(SIM.ITEMS[item()].tile) && !held.l);
     const ok = empty ? !(!item() || SIM.canPlace(s, ME, x, y, item())) : t !== T.BED && SIM.inReach(me(), x, y);
     if (!ok) return { x, y, ok, hint: null };
     const v0 = lair() && lair().view, key = [x, y, t, item(), v0 && [v0.perMin, v0.floor, v0.moss.length]].join();
@@ -393,6 +412,7 @@
         : v.perMin ? { str: `${verb}と湧き${v.perMin > 0 ? "+" : ""}${v.perMin}`, color: v.perMin > 0 ? "#8fff9a" : "#ff9a8a" }
           : { str: `${verb}としずく${v.water > 0 ? "+" : ""}${v.water}%`, color: "#8fe3f0" };
     }
+    if (isBox(t)) return { x, y, ok, hint: { str: "右クリックで開く", color: "#ffd257" } };
     if (t === T.BENCH) return { x, y, ok, hint: { str: "右クリックで開く", color: "#ffd257" } };
     if (t === T.CORE && SIM.chestNear(s, ME)) return { x, y, ok, hint: { str: "右クリックで箱を開く", color: "#ffd257" } };
     return { x, y, ok, hint: cursor.hint };

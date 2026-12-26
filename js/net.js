@@ -28,7 +28,7 @@
 
   function welcome(m) {
     me = m.id; seq = 0;
-    s = { seed: m.world, time: m.time, tiles: [...m.tiles].map((c) => c.charCodeAt(0) - 48), ground: m.ground, home: m.home, players: {}, away: {}, lairs: {}, mobs: [], drops: [], regrow: [], nextId: 1e9, events: [] };
+    s = { world: m.world, seed: m.world, time: m.time, tiles: [...m.tiles].map((c) => c.charCodeAt(0) - 48), ground: m.ground, home: m.home, players: {}, away: {}, lairs: {}, mobs: [], drops: [], regrow: [], chests: {}, bombs: [], nextId: 1e9, events: [] };
     SIM.join(s, me).tp = -1;   // 最初の1通で、必ずサーバーの位置に合わせる
     setLairs(m.lairs);
     s.waiting = true;
@@ -69,7 +69,8 @@
     s.drops = merge(s.drops, m.ds, ([id, k, n, x, y, ground, t]) => ({ id, k, n, x, y, ground, t, w: 8, h: 8 }));
     // 持ち物：自分の操作がまだ全部とどいていない間の返事は古いので、使わない（置いた物が一瞬もどって見えるのを防ぐ）
     if (m.own && m.own.ack >= seq) {
-      const { slots, gear, found, did, unlocked, collected, waves, chest, rate } = m.own;
+      const { slots, gear, found, did, unlocked, collected, waves, chest, rate, box } = m.own;
+      s.chests = box ? { [box.i]: box.slots } : {};
       Object.assign(p, { slots, gear, found, did, unlocked, collected, waves });
       if (s.lairs[me]) { if (chest) s.lairs[me].chest = chest; s.lairs[me].rate = rate; }
     }

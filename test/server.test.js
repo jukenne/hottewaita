@@ -114,3 +114,10 @@ test("位置：一瞬とまってまとめて届いた移動は通し、速す�
   a.at({ y }); for (let i = 1; i <= 8; i++) a.at({ x: x + (i % 2) * 28, y }); await until(() => p.x === x && p.y === y && srv.game.s.time > 0); await wait(100); assert.strictEqual(p.tp, tp);
   for (let i = 0; i < 40; i++) a.at({ x: x + (i % 2 ? 0 : 60), y }); await until(() => p.tp > tp, "速すぎ");
 });
+test("チェスト：開いた人にだけ中身が届き、片方が入れた物をもう片方が取れる。同時に取っても増えない", async (t) => {
+  const srv = await up(t), a = await joined(srv, "あき"), b = await joined(srv, "ぼぶ"), s = srv.game.s, p = s.players[a.id], q = s.players[b.id]; p.inv = q.inv = 1e9; SIM.give(p, "chest", 1); SIM.give(p, "neba", 30);
+  let x = SIM.tileX(p) + 1, y = SIM.tileY(p); while (WD.isSolid(s.tiles[idx(x, y)])) y--; while (s.tiles[idx(x, y + 1)] === T.AIR) y++; const i = idx(x, y);
+  a.act("place", x, y, "chest", 9); await until(() => s.chests[i]); a.act("open", i); a.act("quick", "s10", i); await until(() => a.own.box && a.own.box.slots[0]); assert.strictEqual(a.own.box.slots[0].n, 30); assert.ok(!b.own.box);
+  b.act("open", i); await until(() => b.own.box && b.own.box.slots[0]); a.act("takeAll", i); b.act("takeAll", i); await until(() => !a.own.box.slots[0] && !b.own.box.slots[0]); assert.strictEqual(SIM.count(p, "neba") + SIM.count(q, "neba"), 30);
+  b.act("open", null); await until(() => b.own.box === null); for (const v of ["x", -1, 1e9, {}, 1.5]) { b.act("open", v); b.act("stash", v); b.act("takeAll", v); b.act("use", v); } await until(() => b.own.ack === b.n); assert.ok(!b.closed);
+});
