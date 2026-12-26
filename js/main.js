@@ -2,8 +2,8 @@
 (function () {
   "use strict";
   const SIM = HWSim, { T, TILE, W, H, LAYERS, layerAt, get } = HWWorld, $ = (id) => document.getElementById(id);
-  const ME = "me", SAVE = "hw.save.v3", HANDS = SIM.TUNE.hotbar;
-  let s, playing = false, sel = 0, mouse = null, held = { l: false, r: false }, resetArm = 0;
+  const NET = HWNet.on, SAVE = "hw.save.v3", HANDS = SIM.TUNE.hotbar;
+  let ME = "me", s, playing = false, sel = 0, mouse = null, held = { l: false, r: false }, resetArm = 0;
   const keys = new Set();
   let jumpPressed = false;
 
@@ -14,7 +14,8 @@
   const unpackSeen = (o) => { seen = new Uint8Array(W * H); [...o].forEach((c, i) => { const v = parseInt(c, 16) || 0; for (let k = 0; k < 4; k++) seen[i * 4 + k] = v >> k & 1; }); };
   function fresh() { done.clear(); s = SIM.create((Math.random() * 1e9) | 0); SIM.join(s, ME); seen = new Uint8Array(W * H); goal = -1; layer = -1; HWRender.cam.ready = false; }
 
-  try {
+  if (NET) fresh();   // サーバーにつながるまでの背景
+  else try {
     const box = JSON.parse(localStorage.getItem(SAVE));
     s = SIM.load(box.world); SIM.join(s, ME); unpackSeen(box.seen);
     away = SIM.offline(s, ME, (Date.now() - box.at) / 60000);
@@ -25,7 +26,16 @@
       $("start").before(e);
     }
   } catch (e) { fresh(); }
-  const save = () => { try { localStorage.setItem(SAVE, JSON.stringify({ at: Date.now(), world: SIM.save(s), seen: packSeen() })); } catch (e) { /* 保存できなくても遊べる */ } };
+  // 持ち物の並べ替えなどは、みんなで遊ぶときもまず手もとで動かし（待たされない）、同じ操作をサーバーへ送る。
+  // 作る・置く・強くするは、結果をサーバーが決める
+  const act = (k, ...a) => {
+    if (!NET) return { move: SIM.move, quick: SIM.quick, equip: SIM.equip, takeAll: SIM.takeAll, craft: SIM.craft, upgrade: SIM.upgradeCore, place: SIM.place }[k](s, ME, ...a);
+    if (!HWNet.live) return 0;
+    HWNet.act(k, a);
+    return ["move", "quick", "equip", "takeAll"].includes(k) ? SIM[k](s, ME, ...a) : 0;
+  };
+  const seenKey = () => "hw.seen." + s.seed + "." + ME;
+  const save = () => { if (NET) { try { if (HWNet.live) localStorage.setItem(seenKey(), packSeen()); } catch (e) { /* 地図が残らないだけ */ } return; } try { localStorage.setItem(SAVE, JSON.stringify({ at: Date.now(), world: SIM.save(s), seen: packSeen() })); } catch (e) { /* 保存できなくても遊べる */ } };
   const me = () => s.players[ME], lair = () => s.lairs[ME];
 
   // ---- 操作 ----
@@ -54,8 +64,8 @@
   cv.addEventListener("pointerleave", () => { spot = mouse = null; });
   cv.addEventListener("pointerdown", (e) => { point(e); if (e.button === 0) held.l = true; if (e.button === 2) { const t = get(s.tiles, mouse.x, mouse.y), h = inHand();
       if ((t === T.BENCH || (t === T.CORE && SIM.chestNear(s, ME))) && SIM.inReach(me(), mouse.x, mouse.y)) toggleBag(true);
-      else if (h && SIM.GEAR[h.k]) { if (SIM.equip(s, ME, "s" + sel)) { events(); toast(`${SIM.nameOf(h.k)}を身につけた`); } }   // 手持ちの装備は右クリックで着替え
-      else { held.r = true; if (item() && SIM.place(s, ME, mouse.x, mouse.y, item(), sel)) events(); }   // 素早いクリックでも置けるよう、押した瞬間に1つ置く
+      else if (h && SIM.GEAR[h.k]) { if (act("equip", "s" + sel)) { events(); toast(`${SIM.nameOf(h.k)}を身につけた`); } }   // 手持ちの装備は右クリックで着替え
+      else { held.r = true; putDown(); }   // 素早いクリックでも置けるよう、押した瞬間に1つ置く
     } });
   addEventListener("pointerup", (e) => { if (e.button === 0) held.l = false; if (e.button === 2) held.r = false; });
   addEventListener("contextmenu", (e) => e.preventDefault());
@@ -63,16 +73,51 @@
 
   // step の外で起きたことは、その場で演出に回す（次の step で消えるため）
   const toggleBag = (on) => { $("window").hidden = on === undefined ? !$("window").hidden : !on; hold = null; drawGhost(); bagKey = ""; bagPanel(); };
-  const upgrade = () => { if (SIM.upgradeCore(s, ME)) events(); };
+  const upgrade = () => { if (act("upgrade")) events(); };
+  let putAt = "", putTime = 0;
+  function putDown() {   // 手に持った物を置く。サーバーの返事を待つ間に、同じマスへ何度も頼まない
+    if (!mouse || !item()) return;
+    if (NET) { const at = mouse.x + "," + mouse.y; if (SIM.canPlace(s, ME, mouse.x, mouse.y, item()) || (at === putAt && s.time - putTime < 20)) return; putAt = at; putTime = s.time; }
+    if (act("place", mouse.x, mouse.y, item(), sel)) events();
+  }
   const sound = () => { HWSound.toggle(); $("sound").textContent = "音 " + (HWSound.on ? "あり" : "なし"); };
   $("sound").textContent = "音 " + (HWSound.on ? "あり" : "なし");
   // 押したあとボタンに焦点が残ると、スペースのジャンプで再び押してしまうので外す
   const click = (id, fn) => $(id).addEventListener("click", () => { fn(); $(id).blur(); });
-  click("start", () => { HWSound.unlock(); $("title").hidden = true; playing = true; });
+  const begin = () => { $("title").hidden = true; playing = true; };
+  // ---- みんなで遊ぶ：参加・切断 ----
+  const WHY = { pass: "合言葉がちがう。もう一度たしかめてね。", name: "名前は1〜10文字で入れてね。", taken: "その名前の人が、いま遊んでいる。別の名前にしてね。", full: "満員で入れない。", elsewhere: "同じキャラで、別の画面から入りなおした。こちらは終わり。" };
+  const connecting = (on) => { $("start").disabled = on; $("start").textContent = on ? "つないでいる…" : "参加する"; };
+  function connect() {
+    if (!$("join").reportValidity()) return;
+    const name = $("name").value.trim(), pass = $("pass").value.trim();
+    $("joinNote").textContent = ""; connecting(true);
+    HWNet.join(name, pass, {
+      welcome(world, id) {
+        const again = s.seed === world.seed && ME === id;   // 切れてつなぎなおした
+        s = world; ME = id; hold = null;
+        if (!again) { done.clear(); goal = -1; layer = -1; seen = new Uint8Array(W * H); try { unpackSeen(localStorage.getItem(seenKey()) || ""); localStorage.setItem("hw.who", JSON.stringify([name, pass])); } catch (e) { /* 次も入力してもらう */ } }
+        document.activeElement.blur(); connecting(false); begin(); bagKey = "";
+        if (again) toast("つながった!");
+      },
+      lost() { playing = false; $("title").hidden = false; $("joinNote").textContent = "サーバーにつながらない。つながるまで自動で試しているよ…"; connecting(true); toggleBag(false); },
+      refused(why) {
+        if (why === "update" && sessionStorage.getItem("hw.reload") !== document.body.dataset.online) { sessionStorage.setItem("hw.reload", document.body.dataset.online); return location.reload(); }
+        playing = false; $("title").hidden = false; connecting(false); $("joinNote").textContent = WHY[why] || "入れなかった。ページを開きなおしてみてね。";
+      },
+    });
+  }
+  if (NET) {
+    $("join").hidden = false; $("people").hidden = false; $("reset").hidden = true; connecting(false);
+    try { [$("name").value, $("pass").value] = JSON.parse(localStorage.getItem("hw.who")) || ["", ""]; } catch (e) { /* 初めて */ }
+    $("join").addEventListener("submit", (e) => { e.preventDefault(); $("start").click(); });
+    for (const id of ["name", "pass"]) $(id).addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) $("start").click(); });
+  }
+  click("start", () => { HWSound.unlock(); if (NET) connect(); else begin(); });
   click("upgrade", upgrade);
   click("bagOpen", () => playing && toggleBag());
   click("bagClose", () => toggleBag(false));
-  click("takeAll", () => { if (!SIM.takeAll(s, ME)) toast("持ち物がいっぱい"); redo(); });
+  click("takeAll", () => { if (!act("takeAll")) toast("持ち物がいっぱい"); redo(); });
   click("sound", sound);
   click("reset", () => {   // 2回押しで実行（まちがい防止）
     if (Date.now() - resetArm > 3000) { resetArm = Date.now(); $("reset").textContent = "本当に消す?"; setTimeout(() => { $("reset").textContent = "さいしょから"; }, 3000); return; }
@@ -114,7 +159,7 @@
     const c = SIM.at(s, ME, hold.ref);
     if (!c || c.k !== hold.k) { hold = null; return; }   // つまんでいる間に使い切った
     n = Math.min(n, hold.n, c.n);
-    if (SIM.move(s, ME, hold.ref, to, n) === n && n < hold.n) hold.n -= n; else hold = null;
+    if (act("move", hold.ref, to, n) === n && n < hold.n) hold.n -= n; else hold = null;
   }
   function drawGhost() {
     const el = $("ghost"); el.hidden = !hold || !point2;
@@ -137,8 +182,8 @@
     const c = cell && SIM.at(s, ME, cell.dataset.ref);
     if (!c) return;
     const ref = cell.dataset.ref;
-    if (e.shiftKey) { if (!SIM.quick(s, ME, ref) && !ref.startsWith("w")) toast("入る場所がない"); }
-    else if (right && SIM.GEAR[c.k]) SIM.equip(s, ME, ref);
+    if (e.shiftKey) { if (!act("quick", ref) && !ref.startsWith("w")) toast("入る場所がない"); }
+    else if (right && SIM.GEAR[c.k]) act("equip", ref);
     else hold = { ref, k: c.k, n: right ? Math.ceil(c.n / 2) : c.n, drag: true };
     e.stopPropagation(); e.preventDefault(); redo();
   }, true);
@@ -154,7 +199,7 @@
   function numberKey(n) {
     const el = !$("window").hidden && point2 && document.elementFromPoint(point2.x, point2.y), c = el && el.closest("[data-ref]"), it = c && SIM.at(s, ME, c.dataset.ref);
     if (!it || hold) return false;
-    SIM.move(s, ME, c.dataset.ref, "s" + n, it.n); redo();
+    act("move", c.dataset.ref, "s" + n, it.n); redo();
     return true;
   }
 
@@ -165,7 +210,7 @@
     img.src = HWItems.url(key, opt.shadow); img.alt = opt.shadow ? "???" : SIM.nameOf(key);
     b.append(img);
     if (opt.mark) { const m = document.createElement("em"); m.textContent = "✓"; b.append(m); }
-    b.onclick = (e) => { for (let i = e.shiftKey && SIM.MAKE[key] ? 5 : 1; i > 0; i--) SIM.craft(s, ME, key); b.blur(); redo(); };
+    b.onclick = (e) => { for (let i = e.shiftKey && SIM.MAKE[key] ? 5 : 1; i > 0; i--) act("craft", key); b.blur(); redo(); };
     return b;
   }
   const SPEC = {
@@ -279,6 +324,13 @@
     bar(".bar.hp", p.hp / st.hp, `体力 ${Math.max(0, p.hp)}/${st.hp}`);
     slots.forEach((b, i) => fillCell(b, i === sel ? "on" : ""));
     showTip();
+    if (NET && HWNet.live) {
+      const list = Object.entries(s.players).map(([id, q]) => [id === ME ? 0 : 1, q.name || "", LAYERS[layerAt(SIM.tileY(q))].name]).sort((a, b) => a[0] - b[0]), str = JSON.stringify(list);
+      if (panel.names !== str) {   // 名前は人が入れた文字なので、必ず文字として入れる（HTMLとして扱わない）
+        panel.names = str;
+        $("names").replaceChildren(...list.map(([, name, where]) => { const li = document.createElement("li"), b = document.createElement("small"); b.textContent = where; li.append(name, b); return li; }));
+      }
+    }
     $("lair").hidden = !l;
     if (l) {
       const v = l.view, r = SIM.income(s, ME), up = SIM.CORE_UP[l.level + 1];
@@ -304,7 +356,9 @@
   let diffFrom = null, diffTimer = 0;
   function events() {
     for (const e of s.events) {
-      HWRender.onEvent(e, me());
+      const mine = !e.who || e.who === ME;
+      HWRender.onEvent(e, s.players[e.who] || me(), mine);
+      if (!mine && e.type !== "lair") continue;   // 音と知らせは自分の分だけ
       if (SFX[e.type]) HWSound.play(SFX[e.type]);
       if (e.type === "wave") toast("大湧き! 10秒間、敵がどんどん湧く");
       if (e.type === "waveEnd") toast("大湧きおわり。おつかれ!");
@@ -347,20 +401,20 @@
     const input = { jumpPressed, dig: held.l && mouse && get(s.tiles, mouse.x, mouse.y) !== T.AIR ? mouse : null };
     for (const c of keys) input[KEY[c]] = true;
     jumpPressed = false;
-    SIM.step(s, { [ME]: input });
+    if (NET) { if (!HWNet.live) return; HWNet.tick(input); } else SIM.step(s, { [ME]: input });
     HWRender.follow(me()); aim();   // 必ず人が動いたあとに。先に動かすと1コマ遅れて画面が揺れる
     // 置く処理はstepのあと。ここで起きたことも同じフレームの events に入る
-    if (held.r && mouse && item()) SIM.place(s, ME, mouse.x, mouse.y, item(), sel);
+    if (held.r) putDown();
     events();
   }
   let last = performance.now(), acc = 0, frame = 0;
   function loop(now) {
+    requestAnimationFrame(loop);   // 先に次を予約する。途中で1回失敗しても、画面が止まったままにならない
     acc = Math.min(100, acc + now - last); last = now;
     while (acc >= 1000 / 60) { acc -= 1000 / 60; if (playing) tick(); }
     if (!playing) HWRender.follow(me());
     HWRender.draw(s, me(), cursor());
     if (frame++ % 6 === 0) panel();
-    requestAnimationFrame(loop);
   }
   setInterval(() => playing && save(), 5000);
   addEventListener("pagehide", () => playing && save());

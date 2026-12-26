@@ -72,3 +72,8 @@ h1 { font-size: 64px; font-weight: normal; line-height: 1.2; } .dig { color: #e0
 #ghost { position: fixed; z-index: 10; pointer-events: none; width: 48px; height: 48px; margin: -24px 0 0 -24px; } #ghost img { width: 48px; height: 48px; image-rendering: pixelated; }
 #ghost b { position: absolute; right: -2px; bottom: -4px; font-weight: normal; text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000; }
 #window:not([hidden]) ~ #toast { left: 26%; }   /* 画面を開いている間は、見出しにかぶらない左側に出す */
+/* みんなで遊ぶとき */
+#join { display: grid; gap: 8px; justify-items: center; } #join label { display: grid; grid-template-columns: 64px 200px; align-items: center; text-align: right; gap: 10px; } #join p { color: var(--dim); }
+#join input { font: inherit; color: var(--ink); background: #17101b; border: 2px solid #8267a0; padding: 6px 10px; user-select: text; } #join input:focus-visible { outline: 2px solid var(--gold); }
+#joinNote { color: var(--red); min-height: 24px; } #joinNote:empty { display: none; }
+#names { list-style: none; padding: 0; } #names li { display: flex; justify-content: space-between; } #names small { font-size: 16px; color: var(--dim); }

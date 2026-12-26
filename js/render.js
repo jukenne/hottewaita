@@ -86,7 +86,7 @@
 
   const TILE_COLOR = { [T.SOIL]: "#9c6a45", [T.ROCK]: "#83889e", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#b58cff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db", [T.BENCH]: "#9c6a45" };
   const MOB_COLOR = { slime: "#8fd45a", jelly: "#8fe3f0", roller: "#9aa3b5" }, DROP = { neba: "#c9ff8a", shizuku: "#d8fbff", stone: "#c3c9d8", copper: "#f0935a", hikari: "#ffe98a", yami: "#b48aff", soil: "#c78d56" };
-  function onEvent(e, me) {
+  function onEvent(e, me, mine) {   // me は、その出来事を起こした人
     if (e.type === "hit") { text(e.x, e.y - 2, String(e.dmg), "#fff6e0"); burst(e.x, e.y + 4, "#fff6e0", 3, 1.2); }
     else if (e.type === "kill") {
       burst(e.x, e.y, MOB_COLOR[e.kind], 10, 1.8);
@@ -96,9 +96,9 @@
     else if (e.type === "spawn") burst(e.x, e.y, "#b58cff", 5, 0.8);
     else if (e.type === "spike") { text(e.x, e.y - 2, String(e.dmg), "#d9c5ff"); burst(e.x, e.y + 4, "#c9c1db", 2, 1); }
     else if (e.type === "trapKill") burst(e.x, e.y, MOB_COLOR[e.kind], 8, 1.5);
-    else if (e.type === "warp") { burst(e.x + 6, e.y + 7, "#c3a4ff", 20, 2); cam.ready = false; }
+    else if (e.type === "warp") { burst(e.x + 6, e.y + 7, "#c3a4ff", 20, 2); if (mine) cam.ready = false; }
     else if (e.type === "unlock") { shake = 4; burst(me.x + 6, me.y, "#ffe98a", 40, 3); }
-    else if (e.type === "ouch") { shake = 2; burst(e.x + 6, e.y + 6, "#e2574c", 6, 1.4); }
+    else if (e.type === "ouch") { if (mine) shake = 2; burst(e.x + 6, e.y + 6, "#e2574c", 6, 1.4); }
     else if (e.type === "pick") {   // 続けて拾った同じ物は、1つの表示に足していく
       const old = texts.find((q) => q.pick === e.k && q.life > 12), str = (n) => `${HWSim.nameOf(e.k)} +${n}`;
       if (old) { old.n += e.n; old.str = str(old.n); old.life = 48; }
@@ -146,6 +146,7 @@
       g.strokeRect((l.x - r.x) * TILE + 0.5, (l.y - r.y) * TILE + 0.5, (r.x * 2 + 1) * TILE - 1, (r.y * 2 + 1) * TILE - 1);
       g.setLineDash([]); g.globalAlpha = 1;
       const full = l.chest.every((c) => c && c.n >= HWSim.chestMax(c.k)), stock = l.chest.reduce((a, c) => a + (c ? c.n : 0), 0);
+      if (l.name && s.players[id] !== me) outlined(`${l.name}の部屋`, l.x * TILE + 8, l.y * TILE - 4, "#d9c5ff", 10);
       if (stock) outlined(full ? "箱がいっぱい!" : `たまり ${stock}こ`, l.x * TILE + 8, l.y * TILE - 4 + Math.sin(time / 20) * 2, "#ffd257", 10);
     }
 
@@ -172,6 +173,7 @@
     for (const id in s.players) {
       const p = s.players[id];
       if (p.down) { outlined("ばたんきゅー…", p.x + 6, p.y - 4, "#fff6e0", 10); g.save(); g.translate(p.x + 6, p.y + 8); g.rotate(Math.PI / 2); g.drawImage(HWSprites.get("idle"), -8, -8); g.restore(); continue; }
+      if (p.name && p !== me) outlined(p.name, p.x + 6, p.y - 5, "#bfe6ff", 10);
       if (p.inv && Math.floor(p.inv / 4) % 2) continue;
       const moving = Math.abs(p.vx) > 0.3 && Math.floor(time / 7) % 2;
       g.drawImage(HWSprites.get(moving || !p.ground ? "walk" : "idle", { flip: p.dir < 0, suit: HWSim.GEAR[p.gear.armor].tier }), snap(p.x) - 2, snap(p.y) - 2);
@@ -229,6 +231,7 @@
       c.fillStyle = MINI[s.tiles[y * W + x]] || (y < s.ground[x] ? "#6f86bd" : "#2b2033"); c.fillRect(x, y, 1, 1);
     }
     for (const id in s.lairs) { c.fillStyle = "#c08bff"; c.fillRect(s.lairs[id].x - 1, s.lairs[id].y - 1, 3, 3); }
+    for (const id in s.players) if (s.players[id] !== me) { c.fillStyle = "#6fd0ff"; c.fillRect(HWSim.tileX(s.players[id]) - 1, HWSim.tileY(s.players[id]) - 1, 3, 3); }
     c.fillStyle = "#ff5a4d"; c.fillRect(HWSim.tileX(me) - 1, HWSim.tileY(me) - 1, 3, 3);
   }
   window.HWRender = { draw, follow, minimap, cam, VW, VH, onEvent, canvas };

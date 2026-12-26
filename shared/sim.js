@@ -9,6 +9,7 @@
     gravity: 0.35, jump: 6.4, maxFall: 7, run: 2.1,
     reach: 6 * TILE,
     digFrames: { [T.SOIL]: 13, [T.ROCK]: 32, [T.COPPER]: 36, [T.ORE]: 90, [T.YAMI]: 150, [T.PLAT]: 8, [T.MOSS]: 8, [T.CORE]: 20, [T.TRAP]: 8, [T.BENCH]: 16 },
+    regrow: 54000,          // 掘った鉱石が復活するまで（15分）
     oreYield: 2,            // 鉱石1マスで採れる数
     pickNeed: { [T.ORE]: 1, [T.YAMI]: 2 },   // 掘るのに必要なつるはしの段階
     touch: [0, 1, 2, 4],    // 層ごとの敵にふれたときの痛さ
@@ -106,9 +107,19 @@
 
   function create(seed) {
     const g = WD.generate(seed);
-    return { version: 5, seed, time: 0, tiles: g.tiles, ground: g.ground, home: g.home, players: {}, lairs: {}, mobs: [], drops: [], nextId: 1, events: [] };
+    return { version: 6, seed, time: 0, tiles: g.tiles, ground: g.ground, home: g.home, players: {}, lairs: {}, mobs: [], drops: [], regrow: [], away: {}, nextId: 1, events: [] };
   }
-  function join(s, id) { return (s.players[id] = s.players[id] || newPlayer(s.home)); }
+  // 参加する／抜ける。抜けた人は away に移し、敵に狙われず、まわりに敵も湧かなくなる（放置部屋は動き続ける）
+  function join(s, id) {
+    if (!s.players[id]) { s.players[id] = s.away[id] || newPlayer(s.home); delete s.away[id]; }
+    return s.players[id];
+  }
+  function leave(s, id) {
+    const p = s.players[id];
+    if (!p) return;
+    s.away[id] = p; delete s.players[id];
+    p.dig = null; p.warp = 0; p.wave = 0;
+  }
   const viewLair = (s, l) => { l.view = WD.analyze(s.tiles, l, l.level); };
   const refresh = (s) => { for (const id in s.lairs) viewLair(s, s.lairs[id]); };
   const inRange = (l, x, y, pad) => Math.abs(x - l.x) <= CORE_RANGE[l.level].x + (pad || 0) && Math.abs(y - l.y) <= CORE_RANGE[l.level].y + (pad || 0);
@@ -244,7 +255,7 @@
       }
       if (near) {   // 近づいた人へ飛んでいく。このときは壁に引っかからない
         const [id, p] = near;
-        if (best < 10) { const left = gain(s, p, d.k, d.n); if (left < d.n) s.events.push({ type: "pick", who: id, k: d.k, n: d.n - left }); d.n = left; continue; }
+        if (best < 10) { const from = s.events.length, left = gain(s, p, d.k, d.n); tag(s, from, id); if (left < d.n) s.events.push({ type: "pick", who: id, k: d.k, n: d.n - left }); d.n = left; continue; }
         d.vx = (p.x + 6 - d.x - 4) / best * D.speed; d.vy = (p.y + 7 - d.y - 4) / best * D.speed;
         d.x += d.vx; d.y += d.vy;
       } else if (hitsSolid(s, d.x, d.y, d.w, d.h)) d.y -= 2;   // 土をかぶせられたら上に出てくる
@@ -334,6 +345,7 @@
   // 地形を変えたら、範囲に入っている放置部屋を見立て直し、湧き方が変わったら知らせる
   function setTile(s, x, y, t) {
     s.tiles[idx(x, y)] = t;
+    if (s.dirty) s.dirty.push(idx(x, y));   // サーバーが「変わったマス」だけを配るための控え
     for (const id in s.lairs) {
       const l = s.lairs[id];
       if (!inRange(l, x, y, 1)) continue;
@@ -341,6 +353,12 @@
       viewLair(s, l);
       if (before !== l.view.perMin) s.events.push({ type: "lair", owner: id, from: before, to: l.view.perMin, x, y });
     }
+  }
+
+  // 届いた地形の変化をそのまま写す（画面側で使う）。list は [マスの番号, 種類] のならび
+  function patch(s, list) {
+    for (const [i, t] of list) s.tiles[i] = t;
+    for (const l of Object.values(s.lairs)) if (list.some(([i]) => inRange(l, i % W, Math.floor(i / W), 1))) viewLair(s, l);
   }
 
   function canPlace(s, id, x, y, item) {
@@ -389,7 +407,7 @@
     p.dig = null;
     if (t === T.SOIL) dropAtTile(s, "soil", 1, target.x, target.y);
     else if (t === T.ROCK) dropAtTile(s, "stone", 1, target.x, target.y);
-    else if (ORES[t]) dropAtTile(s, ORES[t], TUNE.oreYield, target.x, target.y);
+    else if (ORES[t]) { dropAtTile(s, ORES[t], TUNE.oreYield, target.x, target.y); s.regrow.push({ x: target.x, y: target.y, t, at: s.time + TUNE.regrow }); }
     else dropAtTile(s, itemOfTile(t), 1, target.x, target.y);
     if (owner) {   // しまうときは、箱の中身も強化の素材も落とす
       for (const c of owner.chest) if (c) dropAtTile(s, c.k, c.n, target.x, target.y);
@@ -435,16 +453,12 @@
   const nearHome = (s, p) => Math.hypot(tileX(p) - s.home.x, tileY(p) - s.home.y) < 10;
   const warpTo = (s, id) => (s.lairs[id] && nearHome(s, s.players[id]) ? s.lairs[id] : s.home);
 
-  function stepPlayer(s, id, input) {
-    const p = s.players[id], st = stats(p);
-    if (p.down > 0) {
-      if (--p.down === 0) {   // 倒れても失うものはない。地上で起き上がる
-        Object.assign(p, { x: s.home.x * TILE + 2, y: s.home.y * TILE + 2, vx: 0, vy: 0, hp: st.hp, inv: 120 });
-        s.events.push({ type: "wake" });
-      }
-      return;
-    }
-    const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  // 瞬間移動。tp を数えておき、つないでいる人の画面に「位置を置きなおす」合図として使う
+  function teleport(p, x, y) { Object.assign(p, { x, y, vx: 0, vy: 0, tp: (p.tp || 0) + 1 }); }
+
+  // 歩く・跳ぶ・落ちる だけを進める。みんなで遊ぶときは、操作に遅れが出ないよう各自のPCがこれを計算する
+  function walk(s, id, input) {
+    const p = s.players[id], st = stats(p), want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     p.vx += (want * st.run - p.vx) * 0.35;
     if (Math.abs(p.vx) < 0.05) p.vx = 0;
     if (want) p.dir = want;
@@ -460,6 +474,20 @@
     if (input.down && p.ground) p.drop = 8; else if (p.drop) p.drop--;
     p.vy = Math.min(TUNE.maxFall, p.vy + TUNE.gravity);
     moveBody(s, p, p.drop > 0);
+  }
+
+  function stepPlayer(s, id, input) {
+    const p = s.players[id], st = stats(p);
+    if (p.down > 0) {
+      if (--p.down === 0) {   // 倒れても失うものはない。地上で起き上がる
+        teleport(p, s.home.x * TILE + 2, s.home.y * TILE + 2);
+        p.hp = st.hp; p.inv = 120;
+        s.events.push({ type: "wake" });
+      }
+      return;
+    }
+    const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (!p.remote) walk(s, id, input);   // remote の人は自分のPCで動き、位置だけが届く
 
     digStep(s, id, input.dig);
     p.deepest = Math.max(p.deepest, depth(s, p));
@@ -469,7 +497,8 @@
       if (++p.warp >= TUNE.warp) {
         const to = warpTo(s, id);
         s.events.push({ type: "warp", x: p.x, y: p.y });
-        Object.assign(p, { x: to.x * TILE + 2, y: to.y * TILE + 2, vx: 0, vy: 0, warp: 0, inv: Math.max(p.inv, 60), dig: null });
+        teleport(p, to.x * TILE + 2, to.y * TILE + 2);
+        Object.assign(p, { warp: 0, inv: Math.max(p.inv, 60), dig: null });
       }
     } else p.warp = 0;
     if (p.wave && --p.wave === 0) s.events.push({ type: "waveEnd" });
@@ -502,7 +531,7 @@
       if (m) {
         p.hp -= TUNE.touch[m.lv]; p.inv = TUNE.invincible; p.regen = 0;
         p.vy = -2.5; p.vx = Math.sign(p.x - m.x || 1) * 3;
-        s.events.push({ type: "ouch", x: p.x, y: p.y });
+        s.events.push({ type: "ouch", x: p.x, y: p.y, vx: p.vx, vy: p.vy });
         if (p.hp <= 0) { p.down = TUNE.down; p.dig = null; s.events.push({ type: "down" }); }
       }
     }
@@ -625,13 +654,32 @@
     }
   }
 
+  // from 番目からあとの出来事に「だれの」を付ける（自分だけに見せる知らせを分けるため）
+  function tag(s, from, id) { for (let i = from; i < s.events.length; i++) if (!s.events[i].who) s.events[i].who = id; }
+
+  // 掘った鉱石は、近くに人がいない間に復活する（みんなで遊ぶと足りなくなるため）。放置部屋の中には戻さない
+  function stepRegrow(s) {
+    const people = Object.values(s.players);
+    s.regrow = s.regrow.filter((r) => {
+      if (r.at > s.time || get(s.tiles, r.x, r.y) !== T.AIR) return true;
+      if (people.some((p) => Math.hypot(tileX(p) - r.x, tileY(p) - r.y) < 12)) return true;
+      if (Object.values(s.lairs).some((l) => inRange(l, r.x, r.y, 1))) return true;
+      if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => isSolid(get(s.tiles, r.x + dx, r.y + dy)))) return true;
+      const box = { x: r.x * TILE, y: r.y * TILE, w: TILE, h: TILE };
+      if (s.mobs.some((m) => overlap(m, box))) return true;
+      setTile(s, r.x, r.y, r.t);
+      return false;
+    });
+  }
+
   function step(s, inputs) {
     s.events.length = 0;
     s.time++;
-    for (const id in s.players) { stepPlayer(s, id, (inputs && inputs[id]) || {}); stepField(s, id); }
+    for (const id in s.players) { const from = s.events.length; stepPlayer(s, id, (inputs && inputs[id]) || {}); tag(s, from, id); stepField(s, id); }
     for (const id in s.lairs) stepLair(s, s.lairs[id]);
     for (const m of s.mobs) stepMob(s, m);
     stepDrops(s);
+    if (s.time % 60 === 0) stepRegrow(s);
     if (s.time % 30 === 0) {
       const people = Object.values(s.players);
       for (const m of s.mobs) {
@@ -651,6 +699,7 @@
   function income(s, id) {
     const l = s.lairs[id], out = { kills: 0, neba: 0, shizuku: 0, stone: 0, ready: false };
     if (!l) return out;
+    if (l.rate) return l.rate;   // みんなで遊ぶときは、サーバーが数えた値が届く
     const span = Math.min(18000, s.time - l.born) / 3600;
     if (span < 0.5) return out;   // 置いてすぐは、まだ測れない
     for (const e of l.log) { out.kills++; out[e.k] += e.n; }
@@ -681,7 +730,7 @@
     return { perMin: next.perMin - l.view.perMin, water: Math.round((next.waterRatio - l.view.waterRatio) * 100) };
   }
 
-  function save(s) { return JSON.stringify(s, (k, v) => (k === "events" || k === "view" ? undefined : v)); }
+  function save(s) { return JSON.stringify(s, (k, v) => (k === "events" || k === "view" || k === "dirty" ? undefined : v)); }
   function load(text) {
     const s = JSON.parse(text);
     if (s && s.version === 3 && s.players) {   // 前の版のセーブを引き継ぐ：落とし物と、道具を入れる欄を足す
@@ -699,13 +748,14 @@
         delete p.bag; delete p.owned;
       }
     }
-    if (!s || s.version !== 5 || !Array.isArray(s.tiles) || s.tiles.length !== W * H) throw new Error("セーブの形がちがう");
+    if (s && s.version === 5 && s.players) { s.version = 6; s.regrow = []; s.away = {}; }
+    if (!s || s.version !== 6 || !Array.isArray(s.tiles) || s.tiles.length !== W * H) throw new Error("セーブの形がちがう");
     s.events = [];
     refresh(s);
     return s;
   }
 
-  const api = { TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, step, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
+  const api = { TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWSim = api;
 })(typeof window !== "undefined" ? window : globalThis);

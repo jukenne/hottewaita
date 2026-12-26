@@ -1,0 +1,95 @@
+const test = require("node:test"), assert = require("node:assert"), fs = require("fs"), os = require("os"), path = require("path"), http = require("http");
+const WD = require("../shared/world.js"), SIM = require("../shared/sim.js"), { start } = require("../server/index.js"), { cleanName } = require("../server/game.js");
+const { TILE, T, idx } = WD, PASS = "TESTPASS", wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, what) { for (let i = 0; i < 300; i++) { const v = fn(); if (v) return v; await wait(10); } throw new Error("待っても起きなかった: " + (what || fn)); }
+const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "hw-")); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+async function up(t, dir, seed = 1) { const srv = await start({ dir: dir || tmp(t), pass: PASS, seed }); let off = false; srv.end = async () => { if (!off) { off = true; await srv.stop(); } }; t.after(srv.end); return srv; }
+// 本物の通信でつなぐ、画面なしの遊び手
+function client(srv, name, o = {}) {
+  const url = srv.url.replace("http", "ws") + (o.path || "ws"), c = { all: [], own: null, last: null, ev: [], closed: false, n: 0 };
+  c.ws = new WebSocket(url, { headers: { origin: o.origin || srv.url.slice(0, -1) } });
+  c.send = (m) => c.ws.send(typeof m === "string" ? m : JSON.stringify(m));
+  c.act = (k, ...a) => c.send({ t: "a", n: ++c.n, k, a });
+  c.at = (m = {}) => { const p = srv.game.s.players[c.id]; c.send({ t: "i", tp: p.tp, x: p.x, y: p.y, vx: 0, vy: 0, g: 1, k: 0, w: 0, d: 0, ...m }); };
+  c.ws.onopen = () => { if (!o.silent) c.send({ t: "hello", build: o.build || srv.build, key: o.key || "k-" + name, name, pass: o.pass || PASS }); };
+  c.ws.onclose = c.ws.onerror = () => { c.closed = true; };
+  c.ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.t === "welcome") { c.hi = m; c.id = m.id; } if (m.t === "bye") c.bye = m.reason; if (m.t === "s") { c.last = m; if (m.own) c.own = m.own; if (m.ev) c.ev.push(...m.ev); if (m.tl) c.all.push(...m.tl); } };
+  return c;
+}
+const joined = async (srv, name, o) => { const c = client(srv, name, o); await until(() => c.last && c.own, name + " の参加"); return c; };
+
+test("2人が同じ世界に入り、片方が掘った穴・動いた位置・名前がもう片方にとどく", async (t) => {
+  const srv = await up(t), a = await joined(srv, "あき"), b = await joined(srv, "ぼぶ"), s = srv.game.s;
+  assert.strictEqual(a.hi.tiles, b.hi.tiles); assert.strictEqual(a.hi.tiles.length, WD.W * WD.H); assert.notStrictEqual(a.id, b.id);
+  assert.deepStrictEqual(b.last.ps.map((p) => p[1]).sort(), ["あき", "ぼぶ"]);
+  const p = s.players[a.id], x = SIM.tileX(p) + 1; let y = SIM.tileY(p); while (s.tiles[idx(x, y)] === T.AIR) y++;
+  const dig = setInterval(() => a.at({ d: [x, y] }), 50); await until(() => b.all.some(([i, k]) => i === idx(x, y) && k === T.AIR), "穴"); clearInterval(dig);
+  await wait(300); const to = p.x + 20; a.at({ x: to, k: 1 }); await until(() => { const q = b.last.ps.find((r) => r[0] === a.id); return Math.abs(q[2] - to) < 1 && q[4] === 1; }, "位置");
+  assert.ok(!JSON.stringify(b.last).includes("k-あき") && !JSON.stringify([b.hi, b.last]).includes('"slots"'));   // 人の秘密の鍵や持ち物は配らない
+});
+test("持ち物・作る・置くはサーバーが決め、返事に通し番号が付く。だめな操作も返事は来る", async (t) => {
+  const srv = await up(t), a = await joined(srv, "あき"), s = srv.game.s, p = s.players[a.id]; SIM.give(p, "soil", 30); SIM.give(p, "neba", 10);
+  a.act("craft", "bench"); await until(() => a.own.ack === 1 && a.own.slots.some((c) => c && c.k === "bench"));
+  a.act("move", "s9", "s0", 5); await until(() => a.own.ack === 2); assert.deepStrictEqual(a.own.slots[0], { k: "soil", n: 5 });
+  a.act("move", "s30", "s0", 5); await until(() => a.own.ack === 3); a.act("craft", "w3a"); await until(() => a.own.ack === 4); assert.strictEqual(SIM.count(p, "w3a"), 0);
+  let x = SIM.tileX(p) + 1, y = SIM.tileY(p); while (WD.isSolid(s.tiles[idx(x, y)])) y--; while (s.tiles[idx(x, y + 1)] === T.AIR) y++;
+  a.act("place", x, y, "bench", 1); await until(() => a.all.some(([i, k]) => i === idx(x, y) && k === T.BENCH));
+});
+test("守り：合言葉・別サイト・古い画面・黙ったままの接続・知らない場所は断る", async (t) => {
+  const srv = await up(t);
+  const no = async (o, why) => { const c = client(srv, "だれか", o); await until(() => c.closed); assert.strictEqual(c.bye, why); assert.ok(!c.hi); };
+  await no({ pass: "WRONG" }, "pass"); await no({ build: "old" }, "update"); await no({ origin: "http://evil.example" }); await no({ path: "admin" });
+  const get = (p, host) => new Promise((ok) => http.get(srv.url + p, { headers: host ? { host } : {} }, (r) => { r.resume(); ok([r.statusCode, r.headers]); }).on("error", () => ok([0])));
+  assert.strictEqual((await get(""))[0], 200); assert.match((await get(""))[1]["content-security-policy"], /default-src 'self'/); assert.strictEqual((await get("js/main.js"))[0], 200);
+  for (const p of ["server/index.js", "data/config.json", "data/world.json", "../CLAUDE.md", "js/%2e%2e/CLAUDE.md", "js/", "CLAUDE.md", ".git/config"]) assert.strictEqual((await get(p))[0], 404, p);
+  assert.strictEqual((await get("", "evil.example"))[0], 0);
+  for (let i = 0; i < 4; i++) await no({ pass: "WRONG" }, "pass");
+  await no({});   // 5回まちがえたので、正しい合言葉でもしばらく入れない
+});
+test("変なデータを送った人だけが切れ、ほかの人と世界は動き続ける", async (t) => {
+  const srv = await up(t), ok = await joined(srv, "ふつう"), s = srv.game.s;
+  for (const [i, bad] of ["{", "null", "x".repeat(5000)].entries()) { const c = await joined(srv, "変" + i); c.send(bad); await until(() => c.closed, "切断"); }
+  const c = await joined(srv, "いろいろ"), p = s.players[c.id], before = { x: p.x, y: p.y };
+  for (const m of [{ x: "1" }, { x: null }, { x: -5 }, { y: 1e9 }, { vx: "a" }, { d: ["a", {}] }, { d: [1e9, -1] }, { x: 500 * TILE }]) c.at(m);
+  for (const a of [["move"], ["move", ["s9"], "s1", 1], ["move", "s9", "s1", 1e99], ["craft", ["plat"]], ["craft", "constructor"], ["place", 1.5, 2, "soil", 0], ["place", 1, 2, "__proto__", "x"], ["nazo"], ["constructor"], ["takeAll"], ["upgrade"], ["equip", {}]]) c.act(...a);
+  c.send({ t: "a", n: "x", k: "move", a: 3 }); c.send({ t: "nazo" }); c.send("5".length ? "[]" : ""); await wait(300);
+  assert.ok(!c.closed); assert.ok(Math.abs(p.x - before.x) < 2); assert.strictEqual(p.slots.filter(Boolean).length, 0);
+  const at = ok.last.time; await wait(200); assert.ok(ok.last.time > at); for (let i = 0; i < 400; i++) c.at(); await until(() => c.closed, "送りすぎで切断"); assert.ok(!ok.closed);
+});
+test("名前：同じ名前はいま遊んでいたら断り、いなければ続き。同じブラウザなら入れかわる", async (t) => {
+  const srv = await up(t), a = await joined(srv, "Aki"), s = srv.game.s; SIM.give(s.players[a.id], "copper", 7); s.players[a.id].hp = 3;
+  const x = client(srv, "ＡＫＩ", { key: "べつの人" }); await until(() => x.bye); assert.strictEqual(x.bye, "taken");
+  const again = await joined(srv, "Aki"); await until(() => a.bye); assert.strictEqual(a.bye, "elsewhere"); assert.strictEqual(again.id, a.id); await wait(100); assert.ok(s.players[a.id]);   // 古い接続の片づけで消えない
+  again.ws.close(); await until(() => !s.players[a.id]); assert.ok(s.away[a.id]);
+  const other = await joined(srv, "aki", { key: "べつのPC" }); assert.strictEqual(other.id, a.id); assert.ok(other.own.slots.some((c) => c && c.k === "copper" && c.n === 7));
+  assert.strictEqual(cleanName("  a\u202eb\u200b \n c "), "ab c"); for (const v of ["", "   ", "12345678901", 5, null, "\u0000"]) assert.strictEqual(cleanName(v), "");
+  assert.strictEqual(cleanName("<b>x</b>"), "<b>x</b>");
+});
+test("止めても世界が残り、止まっていた間も放置部屋が稼ぐ。壊れたセーブは上書きしない", async (t) => {
+  const dir = tmp(t), one = await up(t, dir), a = await joined(one, "あき"), s = one.game.s; SIM.give(s.players[a.id], "yami", 5); s.tiles[idx(3, 40)] = T.PLAT;
+  s.tiles[idx(40, 40)] = T.CORE; s.lairs[a.id] = { owner: a.id, x: 40, y: 40, level: 1, acc: 0, born: s.time - 18000, chest: new Array(9).fill(null), log: Array.from({ length: 100 }, () => ({ t: s.time, k: "neba", n: 1 })), view: null }; SIM.refresh(s);
+  await one.end(); const f = path.join(dir, "world.json"), box = JSON.parse(fs.readFileSync(f)); box.at -= 3600000; fs.writeFileSync(f, JSON.stringify(box));
+  const two = await up(t, dir), b = await joined(two, "あき"); assert.strictEqual(b.id, a.id); assert.strictEqual(two.game.s.tiles[idx(3, 40)], T.PLAT); assert.ok(b.own.slots.some((c) => c && c.k === "yami"));
+  assert.ok(b.own.chest[0].n > 1000 || b.own.chest[1], "1時間で約1200こ"); await two.end();
+  fs.writeFileSync(f, "{こわれた"); await assert.rejects(start({ dir, pass: PASS })); assert.strictEqual(fs.readFileSync(f, "utf8"), "{こわれた"); assert.ok(fs.existsSync(path.join(dir, "backup-1.json")));
+});
+test("鉱石は15分後、近くに人がいなければ復活する", () => {
+  const s = SIM.create(1), p = SIM.join(s, "a"), i = s.tiles.indexOf(T.COPPER), x = i % WD.W, y = Math.floor(i / WD.W); s.tiles[i] = T.AIR; p.inv = 1e9;
+  s.regrow.push({ x, y, t: T.COPPER, at: SIM.TUNE.regrow }); s.time = SIM.TUNE.regrow; p.x = x * TILE + 2; p.y = y * TILE; for (let k = 0; k < 120; k++) SIM.step(s, {}); assert.strictEqual(s.tiles[i], T.AIR);
+  SIM.leave(s, "a"); for (let k = 0; k < 120; k++) SIM.step(s, {}); assert.strictEqual(s.tiles[i], T.COPPER); assert.strictEqual(s.regrow.length, 0);
+});
+test("画面側：届いた世界が1人用と同じ形に組み上がり、移動は手もとで進み、操作の途中に届いた古い持ち物では戻らない", async (t) => {
+  const srv = await up(t), vm = require("vm"), sent = [], store = {}; let world = null, id = "";
+  class Sock extends WebSocket { constructor(u) { super(u, { headers: { origin: srv.url.slice(0, -1) } }); } send(d) { sent.push(JSON.parse(d)); super.send(d); } }
+  const box = { document: { body: { dataset: { online: srv.build } } }, location: { host: new URL(srv.url).host }, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, WebSocket: Sock, crypto: globalThis.crypto, setTimeout: () => 0, clearTimeout() {}, HWRender: { cam: {} } }; box.window = box; vm.createContext(box);
+  for (const f of ["shared/world.js", "shared/sim.js", "js/net.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", f), "utf8"), box, f);
+  box.HWNet.join("あき", PASS, { welcome: (s, i) => { world = s; id = i; }, lost() {}, refused(r) { throw new Error(r); } }); await until(() => box.HWNet.live);
+  const s = srv.game.s, p = s.players[id], mine = world.players[id]; p.inv = 1e9; for (const k of ["soil", "copper"]) SIM.drop(s, k, 2, p.x + 90, p.y); SIM.give(p, "soil", 40);
+  await until(() => world.drops.length === 2 && mine.slots[9]); for (let i = 0; i < 40; i++) { box.HWNet.tick({}); await wait(5); }
+  assert.deepStrictEqual([...world.drops].map((d) => d.k).sort(), ["copper", "soil"]);   // 種類が動きの計算で壊れない
+  for (const m of [...world.mobs, ...world.drops]) assert.ok(Number.isFinite(m.x + m.y) && m.w && m.h); assert.strictEqual(mine.name, "あき");
+  const x = mine.x; for (let i = 0; i < 40; i++) { box.HWNet.tick({ left: true }); await wait(10); } assert.ok(mine.x < x - 20, "手もとで動く"); await until(() => Math.abs(p.x - mine.x) < 8, "サーバーに届く"); assert.strictEqual(p.tp, mine.tp);
+  for (let i = 0; i < 6; i++) { const [a, b] = i % 2 ? ["s0", "s9"] : ["s9", "s0"]; box.HWNet.act("move", [a, b, 40]); box.HWSim.move(world, id, a, b, 40); assert.ok(mine.slots[i % 2 ? 9 : 0]); await wait(15); assert.ok(mine.slots[i % 2 ? 9 : 0], "一瞬もどった"); }
+  await wait(150); assert.deepStrictEqual(JSON.parse(JSON.stringify(mine.slots)), JSON.parse(JSON.stringify(p.slots)));
+  SIM.teleport(p, 100, 100); await until(() => mine.tp === p.tp); assert.strictEqual(mine.x, 100);
+});

@@ -1,0 +1,15 @@
+# push や変更の提案のたびに、GitHub のコンピューターで自動テストを動かす（CI）
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test --test-timeout=60000 test/sim.test.js test/server.test.js

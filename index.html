@@ -22,6 +22,12 @@
     <div id="title">
       <h1><span class="dig">掘</span>って<span class="spring">湧</span>いた</h1>
       <p>掘って、狩って、いい装備を作って、もっと深くへ。<br>いつかは、放っておいても稼げる自分だけの部屋を。</p>
+      <form id="join" hidden>
+        <label>名前 <input id="name" maxlength="10" autocomplete="off" required></label>
+        <label>合言葉 <input id="pass" maxlength="40" autocomplete="off" required></label>
+        <p>前と同じ名前で入ると、続きから遊べる。</p>
+      </form>
+      <p id="joinNote" role="alert"></p>
       <button id="start">はじめる</button>
       <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　R長押し 地上へ帰る　TAB 持ち物・作る</p>
     </div>
@@ -52,6 +58,7 @@
       <div id="coreCost"></div>
       <button id="upgrade"></button>
     </section>
+    <section id="people" hidden><h2>いっしょにいる人</h2><ul id="names"></ul></section>
     <div id="menu"><button id="sound"></button><button id="reset">さいしょから</button></div>
   </aside>
 </div>
@@ -63,6 +70,7 @@
 <script src="js/items.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/render.js"></script>
+<script src="js/net.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>
