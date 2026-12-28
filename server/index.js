@@ -206,7 +206,7 @@ if (require.main === module) {
     const open = c.bind === "hamachi", log = (m) => console.log(stamp(), m), first = open ? readFriends(dir) : null;
     const srv = await start({ dir, ...c, allow: first && first.ips, log });
     const tell = (f) => { log(`入れる友達 ${f.ips.size}人` + (f.ips.size ? "：" + [...f.ips].map(([ip, n]) => n || ip).join("、") : "（data\\friends.txt に友達の IP を書くと入れる）")); for (const b of f.bad) log("friends.txt の読めない行: " + b); };
-    console.log(`\n  掘って湧いた サーバー\n\n  遊ぶ場所  ${srv.url}   ${c.bind === "local" ? "（このPCだけ）" : "（Hamachi の友達も入れる）"}\n  合言葉    ${c.pass}\n\n  止めるときは Ctrl+C（世界は30秒ごとと、止めるときに保存）\n`);
+    console.log(`\n  Strata サーバー\n\n  遊ぶ場所  ${srv.url}   ${c.bind === "local" ? "（このPCだけ）" : "（Hamachi の友達も入れる）"}\n  合言葉    ${c.pass}\n\n  止めるときは Ctrl+C（世界は30秒ごとと、止めるときに保存）\n`);
     if (open) { tell(first); fs.watchFile(path.join(dir, "friends.txt"), { interval: 2000 }, () => { try { const f = readFriends(dir); srv.setAllow(f.ips); tell(f); } catch (e) { log("friends.txt を読めなかった: " + e.message); } }); }
     let ending = false;
     const end = async () => { if (ending) return; ending = true; console.log("保存して止めます"); await srv.stop(); process.exit(0); };
