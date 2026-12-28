@@ -70,9 +70,9 @@
     s.drops = merge(s.drops, m.ds, ([id, k, n, x, y, ground, t]) => ({ id, k, n, x, y, ground, t, w: 8, h: 8 }));
     // 持ち物：自分の操作がまだ全部とどいていない間の返事は古いので、使わない（置いた物が一瞬もどって見えるのを防ぐ）
     if (m.own && m.own.ack >= seq) {
-      const { slots, gear, ench, xp, found, did, beat, unlocked, collected, waves, chest, rate, box } = m.own;
+      const { slots, gear, ench, xp, looted, found, did, beat, unlocked, collected, waves, chest, rate, box } = m.own;
       s.chests = box ? { [box.i]: box.slots } : {};
-      Object.assign(p, { slots, gear, ench, xp, found, did, beat, unlocked, collected, waves });
+      Object.assign(p, { slots, gear, ench, xp, looted, found, did, beat, unlocked, collected, waves });
       if (s.lairs[me]) { if (chest) s.lairs[me].chest = chest; s.lairs[me].rate = rate; }
     }
     for (const e of m.ev || []) {

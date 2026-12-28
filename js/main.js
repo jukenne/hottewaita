@@ -65,11 +65,11 @@
   cv.addEventListener("pointermove", point);
   cv.addEventListener("pointerleave", () => { spot = mouse = null; });
   cv.addEventListener("pointerdown", (e) => { point(e); if (e.button === 0) held.l = true; if (e.button === 2) { const t = get(s.tiles, mouse.x, mouse.y), h = inHand();
-      if (t === T.TREASURE) { if (!SIM.inReach(me(), mouse.x, mouse.y)) toast("もう少し近づくと、あけられる"); else if (act("loot", mouse.x, mouse.y)) events(); }
+      if (t === T.TREASURE) { if (SIM.lootWait(s, me(), mouse.x, mouse.y) >= 0) toast(lootLine(mouse.x, mouse.y)); else if (!SIM.inReach(me(), mouse.x, mouse.y)) toast("もう少し近づくと、あけられる"); else if (act("loot", mouse.x, mouse.y)) events(); }
       else if (isBox(t) && SIM.inReach(me(), mouse.x, mouse.y)) openBox(mouse.y * W + mouse.x);
       else if (h && SIM.CALLS[h.k] && !me().down && SIM.callProblem(s, ME, h.k)) toast(SIM.callProblem(s, ME, h.k));
       else if (h && SIM.USE[h.k]) { if (act("use", "s" + sel)) events(); else if (h.k === "potion" && me().hp >= SIM.stats(me()).hp) toast("体力はもう満タン"); }
-      else if (t === T.ETABLE && SIM.inReach(me(), mouse.x, mouse.y)) { tab = "ench"; toggleBag(true); }
+      else if (t === T.ETABLE && SIM.inReach(me(), mouse.x, mouse.y)) { tab = "ench"; ench = ENCH0(); toggleBag(true); }
       else if ((t === T.BENCH || (t === T.CORE && SIM.chestNear(s, ME))) && SIM.inReach(me(), mouse.x, mouse.y)) toggleBag(true);
       else if (h && SIM.GEAR[h.k]) { if (act("equip", "s" + sel)) { events(); toast(`${SIM.nameOf(h.k)}を身につけた`); } else if (SIM.GEAR[h.k].slot === "acc") toast(SAME); }   // 手持ちの装備は右クリックで着替え
       else { held.r = true; putDown(); }   // 素早いクリックでも置けるよう、押した瞬間に1つ置く
@@ -233,9 +233,23 @@
     img.src = HWItems.url(key, opt.shadow); img.alt = opt.shadow ? "???" : SIM.nameOf(key);
     b.append(img);
     if (opt.mark) { const m = document.createElement("em"); m.textContent = "✓"; b.append(m); }
-    b.onclick = (e) => { for (let i = e.shiftKey && SIM.MAKE[key] ? 5 : 1; i > 0; i--) act("craft", key); b.blur(); redo(); };
+    b.onclick = (e) => {
+      const g = SIM.GEAR[key], risky = g && g.fuse && SIM.canPay(me(), SIM.recipe(key).cost) && SIM.gearUses(me(), SIM.recipe(key).cost).filter((u) => u.e.length);
+      if (risky && risky.length && sure !== "make:" + key) { sure = "make:" + key; toast(`エンチャント付きの${risky.map((u) => SIM.nameOf(u.k)).join("・")}がなくなる。もう一度クリックで作る`, 4000); b.blur(); return; }
+      sure = "";
+      for (let i = e.shiftKey && SIM.MAKE[key] ? 5 : 1; i > 0; i--) act("craft", key); b.blur(); redo();
+    };
     return b;
   }
+  // あけた宝箱の残り時間（宝箱は人ごと。時間がたっても、近くにいる間は戻らない）
+  const lootLine = (x, y) => { const f = SIM.lootWait(s, me(), x, y); return f > 0 ? `あけた宝箱。あと${Math.ceil(f / 3600)}分で戻る` : "あけた宝箱。少し離れると戻る"; };
+  let sure = "";   // 取り返しのつかない操作の「もう一度押すと確定」。何を押したかを覚える
+  // 合成で、どの装備がなくなるか
+  const usesHtml = (key) => {
+    const r = SIM.recipe(key), list = SIM.gearUses(me(), r.cost);
+    if (!list.length) return "";
+    return `<div class="do">なくなる装備${list.map((u) => `<br>・${SIM.nameOf(u.k)}${u.ref[0] === "w" ? "（身につけている物）" : ""}${u.e.length ? `<span class="down">（${u.e.map((k) => SIM.ENCH[k].name).join("・")} 付き）</span>` : ""}`).join("")}</div>`;
+  };
   const SPEC = {
     weapon: [["強さ", "atk"], ["速さ", "interval", (v) => (60 / v).toFixed(1) + "回/秒", true], ["範囲", "range"], ["いちどに当たる数", "targets"]],
     pick: [["掘る速さ", "dig", (v) => v + "倍"]], armor: [["体力", "hp"]],
@@ -254,7 +268,7 @@
     const act = !SIM.canPay(p, r.cost) ? "素材が足りない" : !r.hand && !SIM.nearBench(s, p) ? "作業台の近くで作れる" : g ? "クリックで作る" : `クリックで${r.n || 1}こ作る（Shift で5回）`;
     if (!SIM.known(p, key)) return head("???", g ? SIM.slotName(g) : "道具") + (r.late ? "まだ作り方が分からない。もっと深くに手がかりがあるらしい。" : g && g.fuse ? "材料の装備をそろえると、作り方が分かる。" : g ? "新しい素材を見つけると、作り方が分かる。" : "この時代のボスを呼び出す物らしい。新しい土地の敵の素材に手がかりがある。");
     return head(g ? g.name : m.name, g ? SIM.slotName(g) : `持っている数 ${SIM.count(p, key)}`, g && g.tier) + (g ? (g.desc ? g.desc + "<br>" : "") + specHtml(key) : m.desc)
-      + `<div class="do">必要な素材${g && g.fuse ? "（材料の装備と、付いていたエンチャントはなくなる）" : ""}<div class="cost">${Object.entries(r.cost).map(([k, n]) => costSpan(k, n)).join("")}</div></div><div class="do">${act}</div>`;
+      + `<div class="do">必要な素材${g && g.fuse ? "（材料の装備と、付いていたエンチャントはなくなる。エンチャントのない物から先に使う）" : ""}<div class="cost">${Object.entries(r.cost).map(([k, n]) => costSpan(k, n)).join("")}</div></div>${g && g.fuse ? usesHtml(key) : ""}<div class="do">${act}</div>`;
   }
   function refTip(ref) {
     const c = SIM.at(s, ME, ref);
@@ -286,7 +300,7 @@
     $("bagOpen").classList.toggle("ready", gearKeys.some((k) => SIM.canCraft(p, k) && better(k)) || (!p.did["make:bench"] && SIM.canCraft(p, "bench")));
     if ($("window").hidden) return;
     if (boxAt !== null && (!isBox(s.tiles[boxAt]) || !SIM.inReach(p, boxAt % W, Math.floor(boxAt / W)))) closeBox();   // 離れたら閉じる
-    const mine = boxAt === null, box = mine ? SIM.chestNear(s, ME) : SIM.boxNear(s, ME, boxAt), table = SIM.nearTable(s, p), key = JSON.stringify([p.gear, p.ench, p.xp, p.slots, p.found, p.unlocked, near, table, box, boxAt, tab, hold, ench]);
+    const mine = boxAt === null, box = mine ? SIM.chestNear(s, ME) : SIM.boxNear(s, ME, boxAt), table = SIM.nearTable(s, p), key = JSON.stringify([p.gear, p.ench, p.xp, p.slots, p.found, p.unlocked, near, table, box, boxAt, tab, hold, ench, sure]);
     if (key === bagKey) return;   // 変わったときだけ描きなおす
     bagKey = key;
     const f = $("face").getContext("2d"); f.imageSmoothingEnabled = false; f.clearRect(0, 0, 64, 64); f.drawImage(HWSprites.get("idle", { suit: SIM.GEAR[p.gear.armor].tier }), 0, -2, 64, 64);
@@ -300,7 +314,7 @@
     $("chestBox").hidden = !box; if (box) { if (bagPanel.box !== boxAt) { bagPanel.box = boxAt; $("chest").replaceChildren(); } fill($("chest"), names(mine ? "c" : `b${boxAt}-`, 0, box.length)); }
     set($("boxName"), mine ? "湧き石の箱" : s.tiles[boxAt] === T.ICHEST ? "鉄のチェスト" : "木のチェスト"); $("stash").hidden = mine; $("chestBox").className = mine ? "" : "wood";
     set($("makeTitle"), tab === "ench" ? (table ? "エンチャント台" : "エンチャント（エンチャント台の近くで使える）") : near ? "作業台で作る" : "手で作る（点線の物は、作業台の近くで作れる）");
-    const make = JSON.stringify([tab, near, table, p.found, p.unlocked, gearKeys.map(has), [...Object.keys(SIM.MAKE), ...gearKeys].map(can), tab === "ench" && [p.slots, p.gear, p.ench, p.xp, ench]]);
+    const make = JSON.stringify([tab, near, table, p.found, p.unlocked, gearKeys.map(has), [...Object.keys(SIM.MAKE), ...gearKeys].map(can), tab === "ench" && [p.slots, p.gear, p.ench, p.xp, ench, sure]]);
     if (make === bagPanel.make) return;
     bagPanel.make = make;
     $("make").replaceChildren();
@@ -318,60 +332,101 @@
     }
   }
   // ---- エンチャント台 ----
-  // ench.ref は選んだ装備の枠、ench.picks は付け替えたあとの一覧（[枠, エンチャント]）、ench.sig は選んだときの中身（変わったら選びなおす）
-  let ench = { ref: null, picks: [], sig: "" };
+  // エンチャント台。はじめにモードをえらぶ（random ランダム／move 付け替え）。
+  // ench.ref はエンチャント先の枠、ench.from はエンチャント元の枠（3つまで）、ench.picks は付け替えたあとの一覧（[枠, エンチャント]）、
+  // ench.sig は選んだときの中身（変わったら選びなおす）、ench.slot は次に装備を入れる所（"to" か "from"）
+  const ENCH0 = () => ({ mode: null, ref: null, from: [], picks: [], sig: "", slot: "to" });
+  let ench = ENCH0();
   const GEAR_REFS = () => [...Object.keys(SIM.SLOTS), ...SIM.ACC].map((k) => "w-" + k).concat(me().slots.map((_, i) => "s" + i));
   const gearIn = (ref) => { const c = SIM.at(s, ME, ref); return c && SIM.GEAR[c.k] ? c : null; };
   function enchPanel(p, table) {
     const box = $("make"), el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-    const t = ench.ref && gearIn(ench.ref), sig = t ? JSON.stringify(t) : "";
-    if (!t) ench = { ref: null, picks: [], sig: "" };
-    else if (sig !== ench.sig) ench = { ref: ench.ref, picks: (t.e || []).map((k) => [ench.ref, k]), sig };   // 選んだ装備が変わったら、いまのエンチャントから始める
-    ench.picks = ench.picks.filter(([r, k]) => { const c = gearIn(r); return c && (c.e || []).includes(k); });
-    const top = el("div", "enchBox");
-    top.append(el("h3", "", `エンチャントする装備をえらぶ　EXP ${p.xp || 0}`));
-    const grid = el("div", "grid");
-    for (const ref of GEAR_REFS()) {
-      const c = gearIn(ref); if (!c) continue;
-      const b = el("button", "cell" + (ref === ench.ref ? " on" : "") + (c.e ? " ench" : "")), img = el("img"); img.src = HWItems.url(c.k); img.alt = SIM.nameOf(c.k); b.append(img); b.dataset.tip = "ref:" + ref;
-      b.onclick = () => { ench = { ref, picks: [], sig: "" }; b.blur(); redo(); };
-      grid.append(b);
+    const icon = (ref, c, cls, onclick) => { const b = el("button", "cell " + (cls || "") + (c ? (c.e ? (c.e.some((k) => SIM.ENCH[k].rare) ? " ench rare" : " ench") : "") : " empty")); if (c) { const img = el("img"); img.src = HWItems.url(c.k); img.alt = SIM.nameOf(c.k); b.append(img); b.dataset.tip = "ref:" + ref; } b.onclick = () => { onclick(); b.blur(); redo(); }; return b; };
+    const names = (e) => { const d = el("div", "enchs"); for (const k of e || []) d.append(el("span", SIM.ENCH[k].rare ? "rare" : "", SIM.ENCH[k].name)); if (!(e || []).length) d.append(el("span", "none", "なし")); return d; };
+    box.replaceChildren();
+    // モードをえらぶ
+    const modes = el("div", "enchBox enchModes");
+    modes.append(el("h3", "", `モードをえらぶ　EXP ${p.xp || 0}`));
+    for (const [id, name, what] of [["random", "ランダムエンチャント", "1つの装備のエンチャントを、全部ランダムに入れかえる"], ["move", "付け替えエンチャント", "ほかの装備のエンチャントをえらんで付ける。エンチャント元の装備はなくなる"]]) {
+      const b = el("button", "mode" + (ench.mode === id ? " on" : "")); b.append(el("b", "", name), el("span", "note", what)); b.setAttribute("aria-pressed", ench.mode === id);
+      b.onclick = () => { ench = { ...ENCH0(), mode: id }; sure = ""; b.blur(); redo(); };
+      modes.append(b);
     }
-    top.append(grid);
-    box.replaceChildren(top);
-    if (!t) { top.append(el("p", "note", "装備をえらぶと、エンチャントを付けられる。")); return; }
-    const slot = SIM.enchSlot(t.k), mine = el("div", "enchBox"), reroll = SIM.rerollCost(t.k);
-    mine.append(el("h3", "", `${SIM.nameOf(t.k)} のエンチャント`));
-    const now = el("div", "enchs"); for (const k of t.e || []) now.append(el("span", SIM.ENCH[k].rare ? "rare" : "", SIM.ENCH[k].name)); if (!(t.e || []).length) now.append(el("span", "none", "なし")); mine.append(now);
-    const rb = el("button", "wide", `ランダムエンチャント（${reroll} EXP）`); rb.disabled = !table || (p.xp || 0) < reroll;
-    rb.onclick = () => { if (act("enchant", ench.ref)) events(); ench.sig = ""; rb.blur(); redo(); };
-    mine.append(rb, el("p", "note", (t.e || []).some((k) => SIM.ENCH[k].rare) ? "いまのエンチャントは全部入れかわる。レアのエンチャントも消える。" : "いまのエンチャントは全部入れかわる。"));
-    box.append(mine);
-    // 付け替え：付けたあとの一覧を、いまの物と、ほかの装備のエンチャントから最大3つえらぶ
-    const tr = el("div", "enchBox"), on = (r, k) => ench.picks.some((q) => q[0] === r && q[1] === k);
-    tr.append(el("h3", "", `付け替えエンチャント（${SIM.TUNE.ench.max}つまで）`));
+    box.append(modes);
+    if (!ench.mode) return;
+    // 選んだ装備がなくなった・中身が変わったら、選びなおす
+    const t = ench.ref && gearIn(ench.ref), sig = JSON.stringify(t);
+    if (!t) ench.ref = null;
+    ench.from = ench.from.filter((r) => r !== ench.ref && gearIn(r) && t && (gearIn(r).e || []).some((k) => SIM.ENCH[k].on.includes(SIM.enchSlot(t.k))));
+    if (sig !== ench.sig) { ench.picks = t ? (t.e || []).map((k) => [ench.ref, k]) : []; ench.sig = sig; }   // エンチャント先が変わったら、いまのエンチャントから始める
+    ench.picks = ench.picks.filter(([r, k]) => (r === ench.ref || ench.from.includes(r)) && gearIn(r) && (gearIn(r).e || []).includes(k));
+    const pickList = el("div", "enchBox");
+    if (ench.mode === "random") {
+      pickList.append(el("h3", "", "エンチャントする装備をえらぶ"));
+      const grid = el("div", "grid");
+      for (const ref of GEAR_REFS()) { const c = gearIn(ref); if (c) grid.append(icon(ref, c, ref === ench.ref ? "on" : "", () => { ench.ref = ref; ench.sig = ""; sure = ""; })); }
+      pickList.append(grid); box.append(pickList);
+      if (!t) return;
+      const mine = el("div", "enchBox"), cost = SIM.rerollCost(t.k), rare = (t.e || []).some((k) => SIM.ENCH[k].rare), key = "reroll:" + ench.ref;
+      mine.append(el("h3", "", `${SIM.nameOf(t.k)} のエンチャント`), names(t.e));
+      const rb = el("button", "wide" + (sure === key ? " sure" : ""), sure === key ? `もう一度押すと入れかえる（${cost} EXP）` : `ランダムエンチャント（${cost} EXP）`); rb.disabled = !table || (p.xp || 0) < cost;
+      rb.onclick = () => { if (rare && sure !== key) { sure = key; rb.blur(); redo(); return; } sure = ""; if (act("enchant", ench.ref)) events(); ench.sig = ""; rb.blur(); redo(); };
+      mine.append(rb, el("p", "note", rare ? "いまのエンチャントは全部入れかわる。レアのエンチャントも消えるので、2回押して決める。" : "いまのエンチャントは全部入れかわる。"));
+      box.append(mine);
+      return;
+    }
+    // 付け替え：エンチャント先とエンチャント元の枠
+    const slots = el("div", "enchBox enchSlots"), to = el("div", "enchSide" + (ench.slot === "to" ? " on" : "")), from = el("div", "enchSide" + (ench.slot === "from" ? " on" : ""));
+    to.append(el("h3", "", "エンチャント先"), icon(ench.ref, t, "", () => { ench.slot = "to"; }));
+    if (t) { const x = el("button", "small", "はずす"); x.onclick = () => { ench = { ...ENCH0(), mode: "move" }; sure = ""; x.blur(); redo(); }; to.append(x); }
+    from.append(el("h3", "", `エンチャント元（${SIM.TUNE.ench.max}つまで）`));
+    const row = el("div", "grid");
+    for (let i = 0; i < SIM.TUNE.ench.max; i++) {
+      const r = ench.from[i], c = r && gearIn(r), used = c && ench.picks.some((q) => q[0] === r);
+      const cell = el("div", "fromCell"); cell.append(icon(r, c, "", () => { if (r) ench.from = ench.from.filter((q) => q !== r); ench.slot = "from"; sure = ""; }));
+      if (c) cell.append(el("span", used ? "gone" : "note", used ? "なくなる" : "使わない"));
+      row.append(cell);
+    }
+    from.append(row);
+    slots.append(to, from); box.append(slots);
+    // 枠に入れる装備をえらぶ
+    const want = ench.slot === "from" && t ? "from" : "to", grid = el("div", "grid");
+    pickList.append(el("h3", "", want === "to" ? "エンチャント先にする装備をえらぶ" : "エンチャント元にする装備をえらぶ（身につけている物は使えない）"));
+    for (const ref of GEAR_REFS()) {
+      const c = gearIn(ref); if (!c || ref === ench.ref || ench.from.includes(ref)) continue;
+      if (want === "from" && (ref[0] === "w" || !(c.e || []).some((k) => SIM.ENCH[k].on.includes(SIM.enchSlot(t.k))))) continue;
+      grid.append(icon(ref, c, "", () => {
+        if (want === "to") { ench = { ...ENCH0(), mode: "move", ref, slot: "from" }; }
+        else if (ench.from.length >= SIM.TUNE.ench.max) toast(`エンチャント元は${SIM.TUNE.ench.max}つまで`);
+        else ench.from.push(ref);
+        sure = "";
+      }));
+    }
+    if (!grid.children.length) pickList.append(el("p", "note", want === "to" ? "装備を持っていない。" : "この装備に付けられるエンチャントの付いた装備が、持ち物にない。ダンジョンの宝箱から見つけよう。"));
+    pickList.append(grid); box.append(pickList);
+    if (!t) return;
+    // 付けたあとのエンチャントをえらぶ
+    const slot = SIM.enchSlot(t.k), list = el("div", "enchBox"), on = (r, k) => ench.picks.some((q) => q[0] === r && q[1] === k);
+    list.append(el("h3", "", `付けるエンチャントをえらぶ（${SIM.TUNE.ench.max}つまで）`));
     const toggle = (r, k) => {
       if (on(r, k)) ench.picks = ench.picks.filter((q) => !(q[0] === r && q[1] === k));
-      else { const fam = SIM.ENCH[k].fam, same = ench.picks.filter((q) => SIM.ENCH[q[1]].fam !== fam); if (same.length >= SIM.TUNE.ench.max) { toast(`エンチャントは${SIM.TUNE.ench.max}つまで`); return; } ench.picks = [...same, [r, k]]; }
-      redo();
+      else { const fam = SIM.ENCH[k].fam, rest = ench.picks.filter((q) => SIM.ENCH[q[1]].fam !== fam); if (rest.length >= SIM.TUNE.ench.max) { toast(`エンチャントは${SIM.TUNE.ench.max}つまで`); return; } ench.picks = [...rest, [r, k]]; }
+      sure = ""; redo();
     };
-    const row = (ref, c) => {
-      const list = (c.e || []).filter((k) => SIM.ENCH[k].on.includes(slot));
-      if (!list.length) return;
-      const line = el("div", "enchRow"), img = el("img"); img.src = HWItems.url(c.k); img.alt = ""; img.dataset.tip = "ref:" + ref;
+    for (const ref of [ench.ref, ...ench.from]) {
+      const c = gearIn(ref), ks = (c.e || []).filter((k) => SIM.ENCH[k].on.includes(slot)), line = el("div", "enchRow"), img = el("img");
+      img.src = HWItems.url(c.k); img.alt = ""; img.dataset.tip = "ref:" + ref;
       line.append(img, el("span", "who", ref === ench.ref ? "いまの" : SIM.nameOf(c.k)));
-      for (const k of list) { const b = el("button", (on(ref, k) ? "pick" : "") + (SIM.ENCH[k].rare ? " rare" : ""), SIM.ENCH[k].name + (ref === ench.ref ? "" : ` ${SIM.ENCH[k].cost}`)); b.setAttribute("aria-pressed", on(ref, k)); b.onclick = () => { toggle(ref, k); b.blur(); }; line.append(b); }
-      tr.append(line);
-    };
-    row(ench.ref, t);
-    let others = 0;
-    p.slots.forEach((c, i) => { if (c && c.e && "s" + i !== ench.ref && SIM.GEAR[c.k] && c.e.some((k) => SIM.ENCH[k].on.includes(slot))) { others++; row("s" + i, c); } });
-    if (!others) tr.append(el("p", "note", "持ち物に、この装備に付けられるエンチャントの付いた装備がない。ダンジョンの宝箱から見つけよう。"));
-    const cost = SIM.transferCost(s, ME, ench.ref, ench.picks), gone = new Set(ench.picks.map((q) => q[0]).filter((r) => r !== ench.ref)).size;
-    const tb = el("button", "wide", cost < 0 ? "付け替える" : `付け替える（${cost} EXP）`); tb.disabled = !table || cost < 0 || (p.xp || 0) < cost;
-    tb.onclick = () => { if (act("transfer", ench.ref, ench.picks)) events(); ench.sig = ""; tb.blur(); redo(); };
-    tr.append(tb, el("p", "note", gone ? `エンチャントを取った装備${gone}つは、なくなる。` : "ほかの装備のエンチャントをえらぶと、付け替えられる。"));
-    box.append(tr);
+      for (const k of ks) { const b = el("button", (on(ref, k) ? "pick" : "") + (SIM.ENCH[k].rare ? " rare" : ""), SIM.ENCH[k].name + (ref === ench.ref ? "" : ` ${SIM.ENCH[k].cost}`)); b.setAttribute("aria-pressed", on(ref, k)); b.onclick = () => { toggle(ref, k); b.blur(); }; line.append(b); }
+      if (!ks.length) line.append(el("span", "none", "なし"));
+      list.append(line);
+    }
+    const after = el("div", "enchAfter"); after.append(el("span", "who", "付けたあと"), names(ench.picks.map((q) => q[1]))); list.append(after);
+    const cost = SIM.transferCost(s, ME, ench.ref, ench.picks), gone = ench.from.filter((r) => ench.picks.some((q) => q[0] === r)), key = "move:" + JSON.stringify(ench.picks);
+    const tb = el("button", "wide" + (sure === key ? " sure" : ""), cost < 0 ? "付け替える" : sure === key ? `もう一度押すと付け替える（${cost} EXP）` : `付け替える（${cost} EXP）`); tb.disabled = !table || cost < 0 || (p.xp || 0) < cost;
+    tb.onclick = () => { if (sure !== key) { sure = key; tb.blur(); redo(); return; } sure = ""; if (act("transfer", ench.ref, ench.picks)) { events(); ench = { ...ENCH0(), mode: "move", ref: ench.ref }; } tb.blur(); redo(); };
+    list.append(tb, el("p", "note", gone.length ? `${gone.map((r) => SIM.nameOf(gearIn(r).k)).join("・")}は、なくなる。2回押して決める。` : "エンチャント元の装備から、付けたいエンチャントをえらぶ。"));
+    box.append(list);
   }
 
   function advice() {
@@ -477,7 +532,7 @@
       if (e.type === "slam" || e.type === "burst") HWSound.play("boom");
       if (!mine && e.type !== "lair") continue;   // 音と知らせは自分の分だけ
       if (SFX[e.type]) HWSound.play(SFX[e.type]);
-      if (e.type === "loot") toast(e.k ? `宝箱から「${SIM.nameOf(e.k)}」${e.n > 1 ? `ほか${e.n - 1}こ` : ""}を見つけた!` : "宝箱をあけた! 鉱石が飛び出した", e.k ? 5200 : 2600);
+      if (e.type === "loot") toast(e.k ? `宝箱から「${SIM.nameOf(e.k)}」${e.n > 1 ? `ほか${e.n - 1}こ` : ""}を見つけた!` : "宝箱をあけた! 鉱石を手に入れた", e.k ? 5200 : 2600);
       if (e.type === "enchant") toast(e.moved ? `${SIM.nameOf(e.k)}にエンチャントを付け替えた` : `${SIM.nameOf(e.k)}のエンチャントが変わった`);
       if (e.type === "wave") toast("大湧き! 10秒間、敵がどんどん湧く");
       if (e.type === "waveEnd") toast("大湧きおわり。おつかれ!");
@@ -513,7 +568,7 @@
         : v.perMin ? { str: `${verb}と湧き${v.perMin > 0 ? "+" : ""}${v.perMin}`, color: v.perMin > 0 ? "#8fff9a" : "#ff9a8a" }
           : { str: `${verb}としずく${v.water > 0 ? "+" : ""}${v.water}%`, color: "#8fe3f0" };
     }
-    if (t === T.TREASURE) return { x, y, ok, hint: { str: "右クリックであける", color: "#ffd257" } };
+    if (t === T.TREASURE) return { x, y, ok, hint: SIM.lootWait(s, me(), x, y) >= 0 ? { str: lootLine(x, y), color: "#b9a8c9" } : { str: "右クリックであける", color: "#ffd257" } };
     if (isBox(t)) return { x, y, ok, hint: { str: "右クリックで開く", color: "#ffd257" } };
     if (t === T.BENCH || t === T.ETABLE) return { x, y, ok, hint: { str: "右クリックで開く", color: "#ffd257" } };
     if (t === T.CORE && SIM.chestNear(s, ME)) return { x, y, ok, hint: { str: "右クリックで箱を開く", color: "#ffd257" } };

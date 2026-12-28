@@ -56,7 +56,7 @@
   }
   function tileAt(s, x, y, time) {
     const t = get(s.tiles, x, y), px = x * TILE, py = y * TILE, tex = HWItems.TEX[PUT[t]];
-    if (LIGHTS[t]) lights.push([px + 8, py + (t === T.TORCH ? 4 : 8), ...LIGHTS[t]]);
+    if (LIGHTS[t] && !(t === T.TREASURE && opened(x, y))) lights.push([px + 8, py + (t === T.TORCH ? 4 : 8), ...LIGHTS[t]]);
     if (t === T.DWALL) {
       const c = DUN[layerAt(y)]; g.fillStyle = c[2]; g.fillRect(px, py, TILE, TILE);
       for (let k = 0; k < 2; k++) for (let bx = -((y * 2 + k) % 2) * 4; bx < 16; bx += 8) { const a = Math.max(0, bx + 1), b = Math.min(16, bx + 8); if (b > a) { g.fillStyle = c[0]; g.fillRect(px + a, py + k * 8 + 1, b - a, 6); g.fillStyle = c[1]; g.fillRect(px + a, py + k * 8 + 1, b - a, 1); } }
@@ -108,6 +108,7 @@
     } else if (t === T.BOMB) { const b = Math.floor(time / 6) % 2; g.drawImage(HWItems.icon("bomb"), px, py + 1, TILE, TILE); if (b) { g.globalAlpha = 0.45; g.fillStyle = "#ff5a3c"; g.beginPath(); g.arc(px + 8, py + 10, 7, 0, 7); g.fill(); g.globalAlpha = 1; } }
     else if ([T.TORCH, T.LANTERN, T.CHEST, T.ICHEST, T.COT, T.TABLE, T.CHAIR, T.FLOWER].includes(t)) g.drawImage(HWItems.icon(PUT[t]), px, py + (t === T.TORCH || t === T.LANTERN ? 0 : t === T.CHEST || t === T.ICHEST ? 2 : 1), TILE, TILE);
     else if (t === T.TREASURE) {
+      if (opened(x, y)) { g.globalAlpha = 0.35; g.drawImage(HWItems.icon("treasure"), px, py + 1, TILE, TILE); g.globalAlpha = 1; return; }   // 自分があけた宝箱は、戻るまで暗く見せる
       g.drawImage(HWItems.icon("treasure"), px, py + 1, TILE, TILE);
       const k = (time + x * 37) % 90; if (k < 20) { g.fillStyle = "#fffbe0"; const a = px + 3 + x % 3 * 4, b = py + 4 + y % 2 * 4, z = k < 10 ? k / 4 : (20 - k) / 4; g.fillRect(a - z, b, z * 2 + 1, 1); g.fillRect(a, b - z, 1, z * 2 + 1); }
     }
@@ -258,8 +259,11 @@
     g.fillStyle = a; g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fill(); g.fillStyle = b; g.beginPath(); g.arc(q.x - r * 0.15, q.y - r * 0.15, r * 0.5, 0, 7); g.fill();
   }
 
+  let viewer = null;   // 画面を見ている人（宝箱は人ごとなので、その人があけたかで見え方が変わる）
+  const opened = (x, y) => !!(viewer && viewer.looted && viewer.looted[y * W + x]);
   function draw(s, me, cursor) {
     const time = s.time;
+    viewer = me;
     g.setTransform(SCALE, 0, 0, SCALE, 0, 0);
     g.imageSmoothingEnabled = false;
     const land = LAND[biomeAt(Math.floor((cam.x + VW / 2) / TILE))], air = g.createLinearGradient(0, -cam.y, 0, -cam.y + 40 * TILE);
