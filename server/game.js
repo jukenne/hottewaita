@@ -7,7 +7,7 @@ const { TILE, W, H, idx, blocksPeople, get } = WD;
 const SEND_EVERY = 3;                          // 3/60秒ごと＝1秒に20回配る
 const VIEW = { x: 27 * TILE, y: 18 * TILE };   // この範囲の敵・落とし物・出来事だけを配る（画面は 40×22 マス）
 const MAX_ONLINE = 10, MAX_PEOPLE = 40, IDLE = 90;
-const PRIVATE = new Set(["found", "unlock", "wave", "waveEnd", "coreUp", "craft", "tooHard", "wake", "full", "pick", "equip", "notEmpty", "prize", "enchant"]);   // 本人だけに見せる知らせ
+const PRIVATE = new Set(["found", "unlock", "wave", "waveEnd", "coreUp", "craft", "tooHard", "wake", "full", "pick", "equip", "notEmpty", "prize", "enchant", "lootLater", "lootBack", "loot"]);   // 本人だけに見せる知らせ
 const NEWS = new Set(["bossCome", "bossDown", "bossGone"]);   // どこにいても、全員にとどく知らせ
 const GUESSED = new Set(["move", "quick", "takeAll", "equip", "stash", "sort"]);   // 画面側が先に動かしておく操作（知らせも画面側で出ている）
 const ROOM = 600;   // 動いてよい距離のたくわえ（ドット）。時間でたまり、動いた分だけ減る。通信が一瞬止まって、位置がまとめて届いても押し戻さない
@@ -148,7 +148,7 @@ function createGame(s) {
       if (c.ev.length) { msg.ev = c.ev; c.ev = []; }
       // 持ち物などは、変わったときだけ
       if (!c.rate || s.time - c.rateAt > 120) { c.rate = l ? SIM.income(s, c.pid) : null; c.rateAt = s.time; }
-      const own = { ack: c.ack, slots: p.slots, gear: p.gear, ench: p.ench, xp: p.xp, found: p.found, did: p.did, beat: p.beat, unlocked: p.unlocked, collected: p.collected, waves: p.waves, chest: l ? l.chest : null, rate: l ? c.rate : null, box: SIM.boxNear(s, c.pid, c.box) ? { i: c.box, slots: s.chests[c.box] } : null };
+      const own = { ack: c.ack, slots: p.slots, gear: p.gear, ench: p.ench, xp: p.xp, looted: p.looted, found: p.found, did: p.did, beat: p.beat, unlocked: p.unlocked, collected: p.collected, waves: p.waves, chest: l ? l.chest : null, rate: l ? c.rate : null, box: SIM.boxNear(s, c.pid, c.box) ? { i: c.box, slots: s.chests[c.box] } : null };
       const str = JSON.stringify(own);
       if (str !== c.me) { c.me = str; msg.own = own; }
       c.send(msg);

@@ -345,29 +345,40 @@ test("ダンジョン：前の版の世界を読むと、あちこちの宝箱�
   const { s } = start(5), old = JSON.parse(SIM.save(s)), d = s.dungeons[3], plain = (c) => c.charCodeAt(0) - 48 >= T.DWALL && c.charCodeAt(0) - 48 <= T.DPLAT ? "2" : c;
   old.version = 8; delete old.dungeons; delete old.empty; old.tiles = [...old.tiles].map(plain).join(""); const loose = idx(d.x - 30, d.y + 5); old.tiles = old.tiles.slice(0, loose) + String.fromCharCode(48 + GOLD) + old.tiles.slice(loose + 1);
   const house = idx(d.x + 10, d.y + 10); old.tiles = old.tiles.slice(0, house) + String.fromCharCode(48 + T.PLANK) + old.tiles.slice(house + 1);
-  const t = SIM.load(JSON.stringify(old)); assert.strictEqual(t.version, 9); assert.ok(t.dungeons.length >= 10); assert.strictEqual(t.tiles[house], T.PLANK); assert.notStrictEqual(t.tiles[loose], GOLD);
+  const t = SIM.load(JSON.stringify(old)); assert.strictEqual(t.version, 10); assert.ok(t.dungeons.length >= 10); assert.strictEqual(t.tiles[house], T.PLANK); assert.notStrictEqual(t.tiles[loose], GOLD);
   for (const q of t.dungeons) assert.ok(Math.abs(q.x + 10 - (d.x + 10)) > 30 || Math.abs(q.y - d.y) > 20 || house % W < q.x - 8 || house % W > q.x + q.w + 8, "家にかからない");
   assert.strictEqual(t.tiles.filter((x) => x === GOLD).length, t.treasure.length); wait(t, 60); assert.deepStrictEqual(SIM.load(SIM.save(t)).treasure, t.treasure);
 });
-test("宝箱：近くでだけ1回あけられ、深さに合った鉱石が出る。羅針盤は4こ目までに必ず出る。時間がたつと同じ場所に戻る", () => {
+test("宝箱：近くでだけ1回あけられ、深さに合った鉱石が持ち物に入る。羅針盤は4こ目までに必ず出る。時間がたつと、その人にまた戻る", () => {
   const { s, p } = start(3), [x, y] = spotOf(s), n0 = s.treasure.length; assert.ok(!SIM.loot(s, "a", x, y)); for (const v of [-1, 1.5, NaN, "3", undefined]) assert.ok(!SIM.loot(s, "a", v, y));
   const opened = [];
-  for (const [lo, hi, k] of [[0, 92, "copper"], [92, 160, "hikari"], [160, 188, "yami"], [188, 240, "hoshi"]]) { s.drops = []; const c = spotOf(s, (q) => q >= lo && q < hi); goTo(s, p, c); assert.ok(SIM.loot(s, "a", ...c)); assert.ok(!SIM.loot(s, "a", ...c)); assert.ok(s.drops.some((d) => d.k === k && d.n >= 4), k); assert.strictEqual(s.tiles[idx(...c)], T.DBACK); opened.push(idx(...c)); }
-  assert.strictEqual(have(p, "xhome"), 1); assert.strictEqual(s.treasure.length, n0 - opened.length); assert.strictEqual(p.did.loot, 1);
-  const q = start(9); for (const c of q.p.slots.keys()) q.p.slots[c] = { k: "soil", n: 64 }; for (let i = 0; i < 4; i++) { const c = spotOf(q.s); goTo(q.s, q.p, c); SIM.loot(q.s, "a", ...c); } assert.strictEqual(q.s.drops.filter((d) => d.k === "xhome").length, 1);   // 持ち物がいっぱいなら足もとに落ちる
-  goTo(s, p, [opened[0] % W, Math.floor(opened[0] / W)]); wait(s, SIM.TUNE.treasure.respawn + 60); assert.strictEqual(s.tiles[opened[0]], T.DBACK, "人がそばにいる間は戻らない"); assert.strictEqual(s.treasure.length, n0 - opened.length + opened.length - 1);
-  SIM.teleport(p, s.home.x * TILE, s.home.y * TILE); wait(s, 120); assert.strictEqual(s.treasure.length, n0); for (const i of opened) assert.strictEqual(s.tiles[i], GOLD);
+  for (const [lo, hi, k] of [[0, 92, "copper"], [92, 160, "hikari"], [160, 188, "yami"], [188, 240, "hoshi"]]) { const c = spotOf(s, (q) => q >= lo && q < hi), before = have(p, k); goTo(s, p, c); assert.ok(SIM.loot(s, "a", ...c)); assert.ok(!SIM.loot(s, "a", ...c)); assert.ok(have(p, k) - before >= 4, k); assert.strictEqual(s.tiles[idx(...c)], GOLD, "宝箱は人ごとなので、地形からは消えない"); assert.ok(SIM.lootWait(s, p, ...c) > 0); opened.push(idx(...c)); }
+  assert.strictEqual(have(p, "xhome"), 1); assert.strictEqual(s.treasure.length, n0); assert.strictEqual(p.did.loot, 1);
+  const q = start(9); for (const c of q.p.slots.keys()) q.p.slots[c] = { k: "soil", n: 64 }; for (let i = 0; i < 4; i++) { const j = q.s.treasure.find((k) => !q.p.looted[k]), c = [j % W, Math.floor(j / W)]; goTo(q.s, q.p, c); SIM.loot(q.s, "a", ...c); } assert.strictEqual(q.s.drops.filter((d) => d.k === "xhome").length, 1);   // 持ち物がいっぱいなら足もとに落ちる
+  goTo(s, p, [opened[0] % W, Math.floor(opened[0] / W)]); wait(s, SIM.TUNE.treasure.respawn + 60); assert.ok(p.looted[opened[0]], "その人がそばにいる間は戻らない"); assert.strictEqual(SIM.lootWait(s, p, opened[0] % W, Math.floor(opened[0] / W)), 0); assert.ok(!SIM.loot(s, "a", opened[0] % W, Math.floor(opened[0] / W)));
+  SIM.teleport(p, s.home.x * TILE, s.home.y * TILE); wait(s, 120); for (const i of opened) assert.ok(!p.looted[i]);
+});
+test("宝箱は人ごと：だれかがあけても、ほかの人は同じ宝箱をあけられ、中身も別に決まる", () => {
+  const { s, p } = start(3), b = SIM.join(s, "b"), [x, y] = spotOf(s, (q) => q >= 160);
+  goTo(s, p, [x, y]); assert.ok(SIM.loot(s, "a", x, y)); assert.ok(!SIM.loot(s, "a", x, y));
+  SIM.teleport(b, p.x, p.y); assert.strictEqual(SIM.lootWait(s, b, x, y), -1); assert.ok(SIM.loot(s, "b", x, y)); assert.ok(!SIM.loot(s, "b", x, y)); assert.ok(b.did.loot);
+  const t = SIM.load(SIM.save(s)); assert.ok(t.players.a.looted[idx(x, y)] && t.players.b.looted[idx(x, y)]);   // 保存しても残る
+});
+test("宝箱：みんなで1つずつだったころ（version 9）の世界を読むと、あいていた宝箱が戻り、人ごとの形になる", () => {
+  const { s } = start(3), old = JSON.parse(SIM.save(s)), i = s.treasure[0];
+  old.version = 9; old.tiles = old.tiles.slice(0, i) + String.fromCharCode(48 + T.DBACK) + old.tiles.slice(i + 1); old.treasure = s.treasure.slice(1); old.empty = [{ i, at: 999 }]; delete old.players.a.looted;
+  const t = SIM.load(JSON.stringify(old)); assert.strictEqual(t.version, 10); assert.strictEqual(t.tiles[i], GOLD); assert.strictEqual(t.treasure.length, s.treasure.length); assert.ok(!("empty" in t)); assert.deepStrictEqual(t.players.a.looted, {});
 });
 test("宝箱の装備：いまの時代までの物だけ。エンチャントが付いていることがあり、レアはランダムエンチャントでは出ない", () => {
   const { s, p } = start(4), deep = s.treasure.filter((i) => Math.floor(i / W) >= 160), tiers = new Set(); let ench = 0, rare = 0, gear = 0;
   p.found.xhome = 1;
   for (let n = 0; n < 400; n++) {
-    const i = deep[n % deep.length], x = i % W, y = Math.floor(i / W); s.tiles[i] = GOLD; if (!s.treasure.includes(i)) s.treasure.push(i); goTo(s, p, [x, y]); for (const c of p.slots.keys()) p.slots[c] = null; assert.ok(SIM.loot(s, "a", x, y));
+    const i = deep[n % deep.length], x = i % W, y = Math.floor(i / W); p.looted = {}; goTo(s, p, [x, y]); for (const c of p.slots.keys()) p.slots[c] = null; assert.ok(SIM.loot(s, "a", x, y));
     for (const c of p.slots) if (c && SIM.GEAR[c.k] && SIM.GEAR[c.k].slot !== "acc") { gear++; tiers.add(SIM.GEAR[c.k].tier); if (c.e) { ench++; if (c.e.some((k) => SIM.ENCH[k].rare)) rare++; for (const k of c.e) assert.ok(SIM.ENCH[k].on.includes(SIM.enchSlot(c.k))); assert.strictEqual(new Set(c.e.map((k) => SIM.ENCH[k].fam)).size, c.e.length); } }
   }
   assert.deepStrictEqual([...tiers].sort(), [1]); assert.ok(gear > 100 && ench > 40 && rare > 2, `${gear} ${ench} ${rare}`);   // ボスを倒す前は、深くても銅の時代の装備だけ
   p.beat.nakamoto = p.beat.hanabishi = 1; tiers.clear();
-  for (let n = 0; n < 200; n++) { const i = deep[n % deep.length], x = i % W, y = Math.floor(i / W); s.tiles[i] = GOLD; goTo(s, p, [x, y]); for (const c of p.slots.keys()) p.slots[c] = null; SIM.loot(s, "a", x, y); for (const c of p.slots) if (c && SIM.GEAR[c.k] && SIM.GEAR[c.k].slot !== "acc") tiers.add(SIM.GEAR[c.k].tier); }
+  for (let n = 0; n < 200; n++) { const i = deep[n % deep.length], x = i % W, y = Math.floor(i / W); p.looted = {}; goTo(s, p, [x, y]); for (const c of p.slots.keys()) p.slots[c] = null; SIM.loot(s, "a", x, y); for (const c of p.slots) if (c && SIM.GEAR[c.k] && SIM.GEAR[c.k].slot !== "acc") tiers.add(SIM.GEAR[c.k].tier); }
   assert.ok(tiers.has(3) && !tiers.has(4));
 });
 test("アクセサリー：4枠。はずせる・場所がえできる・同じ物は2つ付かない。物は増えも減りもしない", () => {
@@ -456,4 +467,20 @@ test("合成：材料の装備（身につけている物も使える）を合�
   bag(p, { hoshi: 64, megane: 2, w3a: 1, w4a: 1 }); assert.ok(SIM.equip(s, "a", slotOf(p, "w4a"))); assert.ok(SIM.craft(s, "a", "w5a")); assert.strictEqual(p.gear.weapon, "w5a"); assert.strictEqual(have(p, "w4a") + have(p, "w3a"), 0);
   assert.ok(!SIM.craft(s, "a", "w5a"), "材料がもうない");
   for (const [k, g] of Object.entries(SIM.GEAR)) if (g.fuse) { assert.ok(Object.keys(g.cost).some((q) => SIM.GEAR[q]), k); assert.ok(SIM.stats({ ...p, gear: { ...p.gear, [g.slot === "acc" ? "acc4" : g.slot]: k } }), k); }
+});
+test("同じ効き目は足し算で重なる：おまもりとアクセサリー5か所に学びIIを付けても、経験値は3倍まで", () => {
+  const { p } = start(1);
+  Object.assign(p.gear, { charm: "m4a", acc1: "xfire", acc2: "xdig", acc3: "xwind", acc4: "xlife" });
+  p.ench = { charm: ["wise2"], acc1: ["wise2"], acc2: ["wise2"], acc3: ["wise2"], acc4: ["wise2"] };
+  assert.ok(Math.abs(SIM.stats(p).xp - 3) < 1e-9);
+  p.ench = {}; p.gear.acc1 = "xhunt"; p.gear.acc2 = "xhero"; p.ench.weapon = ["sharp2"]; const base = SIM.GEAR[p.gear.weapon].atk * 1.2;   // ほしのおまもり（1.2倍）はそのまま、かりうど0.2＋首かざり0.3＋鋭さII 0.2 を足す
+  assert.strictEqual(SIM.stats(p).atk, Math.round(base * 1.7));
+});
+test("合成：材料の装備は、エンチャントのない物から先に使う（身につけている物も含めて）", () => {
+  const { s, p } = start(1); p.found.w3a = p.found.w4a = 1; p.gear.weapon = "w4a";
+  p.slots[9] = { k: "w4a", n: 1, e: ["fury"] }; p.slots[10] = { k: "w3a", n: 1 }; p.slots[11] = { k: "hoshi", n: 30 }; p.slots[12] = { k: "megane", n: 1 };
+  const uses = SIM.gearUses(p, SIM.recipe("w5a").cost); assert.deepStrictEqual(uses.map((u) => u.ref).sort(), ["s10", "w-weapon"]);
+  s.tiles[idx(SIM.tileX(p) + 1, SIM.tileY(p))] = T.BENCH; assert.ok(SIM.craft(s, "a", "w5a"));
+  assert.strictEqual(p.gear.weapon, "w5a"); assert.ok(p.slots.some((c) => c && c.k === "w4a" && c.e && c.e.includes("fury")), "烈火付きは残る");
+  p.slots[9] = null; p.slots[13] = { k: "w4a", n: 1, e: ["sharp1"] }; assert.deepStrictEqual(SIM.gearUses(p, { w4a: 1 }).map((u) => u.e), [["sharp1"]]);   // 素の物がなければ、付いている物を使う（画面で「なくなる」と見せる）
 });

@@ -279,7 +279,7 @@
       x: home.x * TILE + 2, y: home.y * TILE + 2, w: 12, h: 14, vx: 0, vy: 0, dir: 1, ground: false, drop: 0,
       hp: GEAR.a0.hp, inv: 0, regen: 0, down: 0, cool: 0, airJumps: 0, swing: 0, dig: null, buffer: 0, coyote: 0, warp: 0,
       slots: new Array(TUNE.hotbar + TUNE.bag).fill(null),   // 0〜8 が手持ち、9〜38 が持ち物。中身は { k: 種類, n: 数 }
-      gear: { weapon: "w0", pick: "p0", armor: "a0", boots: "b0", charm: "m0" }, ench: {}, xp: 0, bed: null, found: {},   // found は拾ったことのある素材。ench は身につけている物のエンチャント（場所ごと）、xp は経験値
+      gear: { weapon: "w0", pick: "p0", armor: "a0", boots: "b0", charm: "m0" }, ench: {}, xp: 0, bed: null, found: {}, looted: {},   // looted はあけた宝箱（マスの番号 → その人に戻る時刻）   // found は拾ったことのある素材。ench は身につけている物のエンチャント（場所ごと）、xp は経験値
       beat: {},   // ボスを倒した回数
       did: {},   // 作った・置いたことのある物（目標の判定に使う）
       unlocked: false, deepest: 0, fieldAcc: 0.8, gauge: 0, wave: 0, waves: 0, kills: 0, collected: 0,
@@ -293,7 +293,7 @@
 
   function create(seed) {
     const g = WD.generate(seed);
-    const s = { version: 9, world: seed, seed, time: 0, tiles: g.tiles, ground: g.ground, home: g.home, players: {}, lairs: {}, mobs: [], drops: [], regrow: [], away: {}, chests: {}, bombs: [], shots: [], nextId: 1, events: [] };
+    const s = { version: 10, world: seed, seed, time: 0, tiles: g.tiles, ground: g.ground, home: g.home, players: {}, lairs: {}, mobs: [], drops: [], regrow: [], away: {}, chests: {}, bombs: [], shots: [], nextId: 1, events: [] };
     addDungeons(s);
     return s;
   }
@@ -301,7 +301,7 @@
   function addDungeons(s) {
     const near = [...Object.values(s.players), ...Object.values(s.away)].map((p) => [tileX(p), tileY(p)]);
     s.dungeons = WD.placeDungeons(s.tiles, s.ground, s.world, (i) => { const x = i % W, y = Math.floor(i / W); return !Object.values(s.lairs).some((l) => inRange(l, x, y, 3)) && !near.some(([a, b]) => Math.abs(a - x) < 3 && Math.abs(b - y) < 3); });
-    s.treasure = s.dungeons.flatMap((d) => d.spots); s.empty = [];
+    s.treasure = s.dungeons.flatMap((d) => d.spots);
     s.regrow = s.regrow.filter((r) => !s.dungeons.some((d) => r.x >= d.x - 1 && r.x <= d.x + d.w && r.y >= d.y - 1 && r.y <= d.y + d.h));
   }
   // 参加する／抜ける。抜けた人は away に移し、敵に狙われず、まわりに敵も湧かなくなる（放置部屋は動き続ける）
@@ -325,7 +325,8 @@
   const enchOf = (p) => WORN.flatMap((q) => (p.gear[q] && p.ench && p.ench[q]) || []).map((k) => ENCH[k]).filter(Boolean);
   const stats = (p) => {
     const w = GEAR[p.gear.weapon], b = GEAR[p.gear.boots], c = GEAR[p.gear.charm], xs = ACC.map((q) => GEAR[p.gear[q]]).filter(Boolean), es = enchOf(p);
-    const up = (k) => xs.reduce((a, g) => a * (g[k] || 1), 1) * es.reduce((a, e) => a * (e[k] || 1), 1), plus = (k) => es.reduce((a, e) => a + (e[k] || 0), 0);
+    // 同じ効き目は足し算で重ねる（1.2倍と1.4倍なら1.6倍）。アクセサリーとエンチャントを何か所に付けても、かけ算で増えすぎないように
+    const up = (k) => 1 + [...xs, ...es].reduce((a, g) => a + (g[k] ? g[k] - 1 : 0), 0), plus = (k) => es.reduce((a, e) => a + (e[k] || 0), 0);
     return {
       warp: xs.some((g) => g.warp), autos: ACC.map((q) => p.gear[q]).filter((k) => k && GEAR[k].auto),
       atk: Math.round(w.atk * (c.power || 1) * up("power")), magnet: (c.magnet || TUNE.drop.magnet) + plus("magnet"), regen: Math.max(8, Math.round((c.regen || TUNE.regen) / up("regenUp"))), luck: (c.luck || 0) + plus("luck"), waveKills: c.waveKills || TUNE.waveKills, loot: (c.loot || 1) * up("loot"),
@@ -490,12 +491,13 @@
   function loot(s, id, x, y) {
     const p = s.players[id];
     if (!p || p.down || !Number.isInteger(x) || !Number.isInteger(y) || !inside(x, y) || get(s.tiles, x, y) !== T.TREASURE || !inReach(p, x, y)) return false;
+    p.looted = p.looted || {};
+    if (p.looted[idx(x, y)]) { s.events.push({ type: "lootLater", who: id, x, y }); return false; }   // 宝箱は人ごと。自分があけた物は、戻るまであけられない
     const R = TUNE.treasure, lay = y >= WD.STAR_TOP - 20 ? 3 : layerAt(y), L = LOOT[lay], roll = ([a, b]) => a + Math.floor(rng(s) * (b - a + 1));
-    s.treasure = s.treasure.filter((i) => i !== idx(x, y));
-    s.empty.push({ i: idx(x, y), at: s.time + R.respawn });
-    setTile(s, x, y, T.DBACK);
-    for (const k in L.ores) dropAtTile(s, k, roll(L.ores[k]), x, y);
-    if (rng(s) < 0.4) dropAtTile(s, "potion", 2, x, y);
+    p.looted[idx(x, y)] = s.time + R.respawn;
+    const keep = (k, n) => { const left = gain(s, p, k, n); if (left) dropAtTile(s, k, left, x, y); };   // 中身はぜんぶ、あけた人の持ち物へ（入りきらない分だけ足もとに落ちる）
+    for (const k in L.ores) keep(k, roll(L.ores[k]));
+    if (rng(s) < 0.4) keep("potion", 2);
     p.opened = (p.opened || 0) + 1; p.did.loot = 1;
     const got = [], hand = (k, e) => { got.push(k); if (gain(s, p, k, 1, e)) dropAtTile(s, k, 1, x, y, e); noteFound(s, p, k); };
     const pool = Object.keys(GEAR).filter((k) => GEAR[k].slot === "acc" && !GEAR[k].warp && !GEAR[k].fuse && GEAR[k].tier <= Math.min(3, L.tier)), fresh = pool.filter((k) => !p.found[k]), luck = rng(s), pick = rng(s);
@@ -509,17 +511,19 @@
     s.events.push({ type: "loot", x, y, k: got[0] || null, n: got.length });
     return true;
   }
-  // あけた宝箱は、時間がたって近くにだれもいないときに同じ場所へ戻る
+  // あけた宝箱は、その人にとって、時間がたってその人が近くにいないときに戻る（中身はまたあけたときに決まる）。ほかの人の宝箱には関係しない
   function stepTreasure(s) {
-    if (s.time % 60 || !s.empty.length) return;
-    const people = Object.values(s.players);
-    s.empty = s.empty.filter((q) => {
-      const x = q.i % W, y = Math.floor(q.i / W);
-      if (q.at > s.time || get(s.tiles, x, y) !== T.DBACK || people.some((p) => Math.hypot(tileX(p) - x, tileY(p) - y) < TUNE.treasure.away)) return get(s.tiles, x, y) === T.DBACK || q.at > s.time;
-      setTile(s, x, y, T.TREASURE); s.treasure.push(q.i);
-      return false;
-    });
+    if (s.time % 60) return;
+    for (const [id, p] of [...Object.entries(s.players), ...Object.entries(s.away)]) {
+      if (!p.looted) continue;
+      for (const i in p.looted) {
+        const x = i % W, y = Math.floor(i / W), far = !s.players[id] || Math.hypot(tileX(p) - x, tileY(p) - y) >= TUNE.treasure.away;
+        if (p.looted[i] <= s.time && far) { delete p.looted[i]; if (s.players[id]) s.events.push({ type: "lootBack", who: id, x, y }); }
+      }
+    }
   }
+  // その人にとって、宝箱があいているか（戻るまでの残りコマ。0 ならまだ戻っていないが、時間はたった）。あいていなければ -1
+  const lootWait = (s, p, x, y) => { const at = p && p.looted && p.looted[idx(x, y)]; return at ? Math.max(0, at - s.time) : -1; };
 
   // ---- エンチャント台 ----
   // 枠の装備（s0〜 か w-weapon など）を取り出す・書き換える
@@ -721,11 +725,21 @@
   const BASE = { weapon: "w0", pick: "p0", armor: "a0", boots: "b0", charm: "m0" };
   const have = (p, k) => count(p, k) + (isGear(k) ? WORN.filter((q) => p.gear[q] === k).length : 0);
   const canPay = (p, cost) => Object.keys(cost).every((k) => have(p, k) >= cost[k]);
-  const pay = (p, cost) => {
+  // 材料にする装備の順番：エンチャントのない物（持ち物 → 身につけている物）を先に、付いている物は最後。合成で、当たりのエンチャント付きが消えないように
+  // 戻り値は [{ ref: "s12" か "w-weapon", k, e }]（画面で「なくなる装備」を見せるのにも使う）
+  function gearUses(p, cost) {
+    const out = [];
     for (const k in cost) {
-      let left = take(p, k, cost[k]);
-      for (const q of WORN) if (left > 0 && p.gear[q] === k) { setWorn(p, q, isAcc(q) ? null : { k: BASE[q], n: 1 }); left--; }
+      if (!isGear(k)) continue;
+      const all = [...p.slots.map((c, i) => c && c.k === k && { ref: "s" + i, k, e: c.e || [] }), ...WORN.map((q) => p.gear[q] === k && { ref: "w-" + q, k, e: (p.ench && p.ench[q]) || [] })].filter(Boolean);
+      out.push(...all.sort((a, b) => (a.e.length ? 1 : 0) - (b.e.length ? 1 : 0)).slice(0, cost[k]));
     }
+    return out;
+  }
+  const pay = (p, cost) => {
+    const uses = gearUses(p, cost);
+    for (const u of uses) { if (u.ref[0] === "s") p.slots[Number(u.ref.slice(1))] = null; else { const q = u.ref.slice(2); setWorn(p, q, isAcc(q) ? null : { k: BASE[q], n: 1 }); } }
+    for (const k in cost) if (!isGear(k)) take(p, k, cost[k]);
     p.hp = Math.max(1, Math.min(p.hp, stats(p).hp));
   };
 
@@ -1414,19 +1428,23 @@
   function save(s) { return JSON.stringify({ ...s, tiles: pack(s.tiles) }, (k, v) => (k === "events" || k === "view" || k === "dirty" ? undefined : v)); }
   function load(text) {
     const s = JSON.parse(text);
-    if (!s || (s.version !== 8 && s.version !== 9) || typeof s.tiles !== "string" || s.tiles.length !== W * H) throw new Error("セーブの形がちがう");
+    if (!s || ![8, 9, 10].includes(s.version) || typeof s.tiles !== "string" || s.tiles.length !== W * H) throw new Error("セーブの形がちがう");
     s.tiles = Array.from(s.tiles, (c) => c.charCodeAt(0) - 48);
     s.events = [];
     refresh(s);
     if (s.version === 8) {   // ダンジョンがなかったころの世界：あちこちの宝箱を消して、ダンジョンを足す
       for (let i = 0; i < s.tiles.length; i++) if (s.tiles[i] === T.TREASURE) s.tiles[i] = T.AIR;
-      addDungeons(s); refresh(s); s.version = 9;
+      addDungeons(s); refresh(s); s.version = 10;
     }
-    for (const p of [...Object.values(s.players), ...Object.values(s.away)]) { p.ench = p.ench || {}; p.xp = p.xp || 0; }
+    if (s.version === 9) {   // 宝箱がみんなで1つずつだったころ：あいていた宝箱を全部戻し、人ごとの形にする
+      for (const q of s.empty || []) if (s.tiles[q.i] === T.DBACK) s.tiles[q.i] = T.TREASURE;
+      s.treasure = s.dungeons.flatMap((d) => d.spots); delete s.empty; s.version = 10;
+    }
+    for (const p of [...Object.values(s.players), ...Object.values(s.away)]) { p.ench = p.ench || {}; p.xp = p.xp || 0; p.looted = p.looted || {}; }
     return s;
   }
 
-  const api = { ENCH, enchant, transfer, transferCost, rerollCost, nearTable, enchSlot, giveItem, have, eraOf, isGear, ACC, slotName, sort, loot, USE, CALLS, BOSSES, CORES, callProblem, callBoss, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
+  const api = { gearUses, lootWait, ENCH, enchant, transfer, transferCost, rerollCost, nearTable, enchSlot, giveItem, have, eraOf, isGear, ACC, slotName, sort, loot, USE, CALLS, BOSSES, CORES, callProblem, callBoss, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWSim = api;
 })(typeof window !== "undefined" ? window : globalThis);
