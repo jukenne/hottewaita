@@ -1,4 +1,4 @@
-# 掘って湧いた（hottewaita）
+# Strata（リポジトリ名 hottewaita）
 
 `F:\aiwork\CLAUDE.md`（全案件共通）も前提にする。
 **作業前に `docs\全体計画.md` を読む**（企画の芯・日程・技術方針・進捗と次にやること）。

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>掘って湧いた</title>
+<title>Strata</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -21,16 +21,14 @@
     <div id="mapWindow" hidden><h2>地図 <small>[M] とじる</small></h2><canvas id="bigmap" aria-label="世界全体の地図"></canvas><p><i class="you"></i>自分 <i class="friend"></i>友達 <i class="room"></i>放置部屋 <i class="bed"></i>ベッド <i class="foe"></i>ボス</p></div>
     <div id="toast" role="status"></div>
     <div id="title">
-      <h1><span class="dig">掘</span>って<span class="spring">湧</span>いた</h1>
-      <p>掘って、狩って、いい装備を作って、もっと深くへ。<br>いつかは、放っておいても稼げる自分だけの部屋を。</p>
+      <h1>Strata</h1>
       <form id="join" hidden>
         <label>名前 <input id="name" maxlength="10" autocomplete="off" required></label>
         <label>合言葉 <input id="pass" maxlength="40" autocomplete="off" required></label>
-        <p>前と同じ名前で入ると、続きから遊べる。</p>
       </form>
       <p id="joinNote" role="alert"></p>
       <button id="start">はじめる</button>
-      <p class="keys">A / D 移動　W・スペース ジャンプ　S 足場からおりる<br>左クリック長押し 掘る　右クリック 置く<br>攻撃は自動。近づくだけでOK　光る宝箱は右クリック　TAB 持ち物・作る　M 地図</p>
+      <dl class="keys"><dt>移動</dt><dd>A / D</dd><dt>ジャンプ</dt><dd>W / Space</dd><dt>おりる</dt><dd>S</dd><dt>掘る</dt><dd>左クリック長押し</dd><dt>置く・使う・開ける</dt><dd>右クリック</dd><dt>持ち物</dt><dd>TAB</dd><dt>地図</dt><dd>M</dd></dl>
     </div>
   </main>
   <footer>
