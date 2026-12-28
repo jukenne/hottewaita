@@ -175,7 +175,7 @@
     for (const room of rooms) {
       if (room.floor > slab && room.r === 1) continue;   // 下の真ん中は、のぼる足場の部屋
       let x = room.a + 1 + Math.floor(R() * (room.b - room.a - 2)), y = room.floor;
-      if (R() < 0.45) { const lx = Math.max(room.a, Math.min(room.b - 4, x - 2)); for (let k = 0; k < 5; k++) set(lx + k, room.floor - 3, T.DPLAT); x = lx + 2; y = room.floor - 4; }   // 少し高い棚の上
+      if (R() < 0.45) { const lx = Math.max(room.a, Math.min(room.b - 4, x - 2)); for (let k = 0; k < 5; k++) set(lx + k, room.floor - 2, T.DPLAT); x = lx + 2; y = room.floor - 3; }   // 少し高い棚の上（ふつうのくつのジャンプでも乗れる高さ。4マス上だと届かなかった）
       set(x, y, T.TREASURE); spots.push(idx(x, y));
     }
     return { x: x0, y: y0, w: DW, h: DH, spots };
