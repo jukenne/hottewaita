@@ -66,7 +66,7 @@
     }
     for (const id in s.players) if (!here.has(id)) delete s.players[id];
     s.mobs = merge(s.mobs, m.ms, ([id, kind, lv, x, y, dir, vx, hp, maxHp, grow, hurt, ground, act, move, tx, ty, safe]) => ({ ...(act && { act, move, mx: tx, my: ty, safe }), id, kind, lv, x, y, dir, vx, hp, maxHp, grow, hurt, ground, w: kinds[kind].w, h: kinds[kind].h }));
-    s.shots = merge(s.shots, m.ss, ([id, k, x, y, vx, vy, wait, warn, r, flat]) => ({ id, k, x, y, vx, vy, wait, warn, r, flat }));
+    s.shots = merge(s.shots, m.ss, ([id, k, x, y, vx, vy, wait, warn, r, flat, life]) => ({ id, k, x, y, vx, vy, wait, warn, r, flat, ...(life && { hp: life, maxHp: 100 }) }));
     s.drops = merge(s.drops, m.ds, ([id, k, n, x, y, ground, t]) => ({ id, k, n, x, y, ground, t, w: 8, h: 8 }));
     // 持ち物：自分の操作がまだ全部とどいていない間の返事は古いので、使わない（置いた物が一瞬もどって見えるのを防ぐ）
     if (m.own && m.own.ack >= seq) {

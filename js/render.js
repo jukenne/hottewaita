@@ -182,6 +182,7 @@
     else if (e.type === "craft") burst(e.x + 6, e.y + 4, HWSim.GEAR[e.key] ? TIER[HWSim.GEAR[e.key].tier] : "#ffd257", HWSim.GEAR[e.key] ? 30 : 10, 2.6);
     else if (e.type === "jump" && e.air) burst(e.x + 6, e.y + 14, "#d8fbff", 8, 1.2);
     else if (e.type === "wave") shake = 5;
+    else if (e.type === "shotDown") { burst(e.x, e.y, "#ff7a6b", 14, 2.4); burst(e.x, e.y, "#fff6e0", 8, 1.6); }   // 追いかけてくるコントローラーを撃ち落とした
     else if (e.type === "slam") { shake = Math.max(shake, 3); burst(e.x, e.y, "#d9c5a8", 18, 2.6); }
     else if (e.type === "burst") burst(e.x, e.y, "#ffd257", 16, 2.4);
     else if (e.type === "blink") burst(e.x, e.y, "#bfe6ff", 24, 2.2);
@@ -255,7 +256,11 @@
     }
     g.globalAlpha = 0.35; g.fillStyle = b; g.beginPath(); g.arc(q.x, q.y, r + 3 + Math.sin(time / 4) * 1, 0, 7); g.fill(); g.globalAlpha = 1;
     if (q.k === "word") { outlined(WORDS[q.id % WORDS.length], q.x, q.y + 5, a, 14); return; }
-    if (q.k === "pad") { g.save(); g.translate(q.x, q.y); g.rotate(time / 6 + q.id); g.drawImage(HWItems.icon("pad"), -7, -7, 14, 14); g.restore(); return; }
+    if (q.k === "pad") {
+      g.save(); g.translate(q.x, q.y); g.rotate(time / 6 + q.id); g.drawImage(HWItems.icon("pad"), -7, -7, 14, 14); g.restore();
+      if (q.maxHp && q.hp < q.maxHp) { g.fillStyle = "#1a1220"; g.fillRect(q.x - 8, q.y - 13, 16, 3); g.fillStyle = "#ff7a6b"; g.fillRect(q.x - 7, q.y - 12, 14 * Math.max(0, q.hp) / q.maxHp, 1); }   // 追いかけてくるコントローラーの残りの体力
+      return;
+    }
     g.fillStyle = a; g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fill(); g.fillStyle = b; g.beginPath(); g.arc(q.x - r * 0.15, q.y - r * 0.15, r * 0.5, 0, 7); g.fill();
   }
 

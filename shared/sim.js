@@ -45,7 +45,7 @@
     offlineMax: 480,        // 閉じている間の稼ぎは最大8時間ぶん
     pace: 1,                // 装備と呼び出しの素材の量。1つの時代が長すぎる・短すぎるときは、ここだけ変える
     local: 0.6,             // その土地だけの敵が湧く割合
-    boss: { sight: 40, roam: 30, patience: 1800, share: 0.6, core: 3 },   // 人を見失う距離(マス)／呼んだ場所から離れる距離(マス)／戦っている人がだれもいなくて帰るまで／1人増えるごとの体力の増え方／1人がもらう核の数
+    boss: { sight: 40, roam: 30, patience: 1800, share: 0.6, core: 3, chaser: { hp: 260, speed: 2.4, turn: 0.12, max: 4, rest: 45 } },   // chaser はタモリくらぶの追いかけてくるコントローラー（体力・速さ・曲がりやすさ・同時に飛ぶ数・当たったあと休む長さ）   // 人を見失う距離(マス)／呼んだ場所から離れる距離(マス)／戦っている人がだれもいなくて帰るまで／1人増えるごとの体力の増え方／1人がもらう核の数
   };
   const MOBS = {
     slime: { name: "ねばスライム", hp: 14, w: 12, h: 10, drop: "neba" },
@@ -63,11 +63,12 @@
     obake: { name: "おばけナス", ai: "jelly", hp: 28, w: 12, h: 13, drop: "nasu" },
   };
   // ボス。biome の土地で call のアイテムを使うと現れ、倒すと戦った全員が drop（核）を手に入れる。核がないと、次の時代の装備は作れない。
+  // quick は、技と技の間（歩く・すき）の長さの倍率（小さいほど攻撃の周期が速い。予告の長さは変えない）
   // moves を順番にくり返す。技はボスごとにちがう（同じ技を持つボスはいない）。どの技も「予告 → 技 → すき」の順。体力が半分になると rage（速く、弾が多く）になる
   const BOSSES = {
     nakamoto: { name: "蒙古タンメン中本野菜抜き", era: 1, biome: 1, call: "ticket", drop: "kara", hp: 2100, dmg: 3, w: 38, h: 40, speed: 0.9, moves: ["leap", "splash", "noodle", "leap", "boil"], shot: "soup", come: "「野菜抜き…？ 何もないですよ…？」", down: "どんぶりは空になった。ごちそうさま！" },
     hanabishi: { name: "花火師", era: 2, biome: 2, call: "hanabi", drop: "tane", hp: 6200, dmg: 5, w: 28, h: 48, speed: 1.3, moves: ["fire", "spiral", "rocket", "fire", "fuse"], shot: "spark", come: "「なんか面白いことしようぜ」", down: "「ハハッ、いい花火だったな！」" },
-    tamori: { name: "タモリくらぶ", era: 3, biome: 3, call: "pad", drop: "ikari", hp: 15000, dmg: 8, w: 28, h: 48, speed: 1.4, moves: ["combo", "boomerang", "checker", "combo", "boomerang"], shot: "pad", come: "「いまの、当たってただろ!!」", down: "「…ふう。まあ、いいよ。また泊まりに来な」" },
+    tamori: { name: "タモリくらぶ", era: 3, biome: 3, call: "pad", drop: "ikari", hp: 15000, dmg: 8, w: 28, h: 48, speed: 1.4, moves: ["combo", "boomerang", "checker", "combo", "boomerang"], shot: "pad", quick: 0.55, come: "「いまの、当たってただろ!!」", down: "「…ふう。まあ、いいよ。また泊まりに来な」" },
     ikoan: { name: "いこあん", era: 4, biome: -1, layer: 2, call: "letter", drop: "megane", hp: 24000, dmg: 10, w: 26, h: 50, speed: 1.2, moves: ["blink", "chatter", "blink", "wordwall", "chatter"], shot: "word", come: "「行けたら行く、って言ったのに…」", down: "「…また誘ってくれてもいいけど」" },
     saruniki: { name: "さるにき", era: 4, biome: 4, call: "banana", drop: "gameki", hp: 27000, dmg: 11, w: 32, h: 46, speed: 1.6, moves: ["bounce", "boulder", "call", "bounce", "barrage"], shot: "rock", come: "「わかってるよな？」", down: "「後輩の同期なら、俺の後輩や！」" },
     dorapa: { name: "ドラパイシヘンジン", era: 5, biome: 4, call: "band", drop: "scarf", hp: 52000, dmg: 13, w: 88, h: 60, size: 128, fly: true, endure: true, speed: 1.6, moves: ["dive", "laser", "ring", "dive", "storm", "laser"], shot: "wave", come: "最高のコンビが、巨大化して現れた！", down: "こらえきれなかった…！" },
@@ -1032,10 +1033,18 @@
       const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
       const near = s.mobs.filter((m) => !m.grow && Math.abs(m.x + m.w / 2 - cx) < st.range + m.w / 2 && Math.abs(m.y + m.h / 2 - cy) < st.tall + (MOBS[m.kind].boss ? m.h / 2 : 0))
         .sort((a, b) => (MOBS[b.kind].boss ? 1 : 0) - (MOBS[a.kind].boss ? 1 : 0) || Math.abs(a.x + a.w / 2 - cx) - Math.abs(b.x + b.w / 2 - cx)).slice(0, st.targets);   // ボスは、必ず当てる中に入れる
-      if (near.length) {
+      // 体力のある弾（タモリくらぶのコントローラー）も、とどけば攻撃が当たる
+      const pads = s.shots.filter((q) => q.hp > 0 && !q.wait && Math.abs(q.x - cx) < st.range + 6 && Math.abs(q.y - cy) < st.tall + 6).slice(0, Math.max(1, st.targets - near.length));
+      if (near.length || pads.length) {
         p.cool = st.interval; p.swing = 10;
-        if (!want) p.dir = near[0].x + near[0].w / 2 >= cx ? 1 : -1;
-        s.events.push({ type: "swing", x: cx, y: cy, dir: p.dir, range: st.range, n: near.length });
+        if (!want) p.dir = (near.length ? near[0].x + near[0].w / 2 : pads[0].x) >= cx ? 1 : -1;
+        s.events.push({ type: "swing", x: cx, y: cy, dir: p.dir, range: st.range, n: near.length + pads.length });
+        for (const q of pads) {
+          const dmg = Math.max(1, Math.round(st.atk * (0.85 + rng(s) * 0.3)));
+          q.hp -= dmg; s.events.push({ type: "hit", x: q.x, y: q.y, dmg });
+          if (q.hp <= 0) { q.life = 0; s.events.push({ type: "shotDown", k: q.k, x: q.x, y: q.y }); }
+        }
+        s.shots = s.shots.filter((q) => q.life > 0);
         for (const m of near) {
           const dmg = Math.max(1, Math.round(st.atk * (0.85 + rng(s) * 0.3)));
           if (!MOBS[m.kind].boss) { m.angry = 240; m.vx = Math.sign(m.x + m.w / 2 - cx || 1) * 1.6; if (aiOf(m) === "slime") m.vy = -1.2; }
@@ -1146,7 +1155,7 @@
       m.dir = px > cx ? 1 : -1;
       if (Math.abs(px - cx) > (def.fly ? 60 : 34)) m.vx = m.dir * def.speed * (rage ? 1.35 : 1);
       ease(stand(cx) + (def.fly ? Math.sin(s.time / 25) * 12 : 0), 5);
-      if (m.t > (rage ? 45 : 75)) { m.move = def.moves[m.n++ % def.moves.length]; next("tell"); m.tx = px; m.ty = py; m.dir = px > cx ? 1 : -1; }
+      if (m.t > (rage ? 45 : 75) * (def.quick || 1)) { m.move = def.moves[m.n++ % def.moves.length]; next("tell"); m.tx = px; m.ty = py; m.dir = px > cx ? 1 : -1; }
     } else if (m.act === "tell") {   // 予告。ねらいはここで決まるので、見てからよけられる
       if (!def.fly) ease(stand(cx), 5);
       if (m.t > (rage ? 34 : 48)) { next("do"); m.sx = m.x; m.sy = m.y; m.ey = def.fly ? m.ty - m.h * 0.6 : floorAt(s, m.tx, p.y + p.h) - m.h; }
@@ -1186,9 +1195,9 @@
         const leg = 40; end = leg * 2 + 8;
         if (m.t === leg + 4) m.dir = -m.dir;
         if (m.t < leg || m.t > leg + 8) dash(R ? 6.8 : 5.6); else m.vx = 0;
-      } else if (m.move === "boomerang") {   // タモリくらぶ：コントローラーを投げると、もどってくる
-        const n = R ? 4 : 3; end = n * 8;
-        if (m.t % 8 === 1) { const i = Math.floor(m.t / 8); shoot(s, m, cx, cy - 6, m.dir * 5.2, (i - (n - 1) / 2) * 0.45, { ax: -m.dir * 0.085, life: 170 }); }
+      } else if (m.move === "boomerang") {   // タモリくらぶ：体力のあるコントローラーを投げる。攻撃して撃ち落とすまで、追いかけてくる
+        const C = TUNE.boss.chaser, n = R ? 3 : 2; end = n * 10;
+        if (m.t % 10 === 1 && s.shots.filter((q) => q.home).length < (R ? C.max + 2 : C.max)) { const i = Math.floor(m.t / 10); shoot(s, m, cx, cy - 6, m.dir * 3.2, (i - (n - 1) / 2) * 1.2, { home: R ? C.speed * 1.2 : C.speed, hp: C.hp, maxHp: C.hp, life: 1e9 }); }
       } else if (m.move === "checker") {   // タモリくらぶ：1列おきにコントローラーが降る。すき間に入ればよけられる
         end = R ? 42 : 1;
         if (m.t === 1) m.par = rng(s) < 0.5 ? 0 : 1;
@@ -1229,7 +1238,7 @@
       if (m.t >= end) next("rest");
     } else {   // すき：止まって息をつく。ここが攻めどき
       ease(def.fly ? stand(cx) + 40 : stand(cx), def.fly ? 3 : 6);
-      if (m.t > (m.move === "blink" ? 14 : rage ? 45 : 65)) next("walk");
+      if (m.t > (m.move === "blink" ? 14 : (rage ? 45 : 65) * (def.quick || 1))) next("walk");
     }
     m.x = Math.max(TILE, m.hx - TUNE.boss.roam * TILE, Math.min((W - 1) * TILE - m.w, m.hx + TUNE.boss.roam * TILE, m.x + m.vx));   // 呼んだ場所のまわりで戦う（遠くへ流れていかない）
     m.y = Math.max(0, Math.min((H - 1) * TILE - m.h, m.y));
@@ -1241,14 +1250,20 @@
     const people = Object.entries(s.players), more = [];
     for (const q of s.shots) {
       if (q.wait) { q.wait--; continue; }
+      if (q.home) {   // 追いかける弾：いちばん近い人のほうへ曲がる。撃ち落とされるまで消えない
+        const C = TUNE.boss.chaser, t = people.map(([, p]) => p).filter((p) => !p.down).sort((a, b) => Math.hypot(a.x - q.x, a.y - q.y) - Math.hypot(b.x - q.x, b.y - q.y))[0];
+        if (t) { const dx = t.x + 6 - q.x, dy = t.y + 7 - q.y, d = Math.hypot(dx, dy) || 1; q.vx += dx / d * C.turn; q.vy += dy / d * C.turn; }
+        const v = Math.hypot(q.vx, q.vy), top = q.cool ? q.home * 0.6 : q.home; if (v > top) { q.vx *= top / v; q.vy *= top / v; }
+        if (q.cool) q.cool--;
+      }
       q.vy += q.g; q.vx += q.ax || 0; q.x += q.vx; q.y += q.vy; q.life--;
       if (q.amp) {   // 進む向きと直角に、ゆらす
         const d = Math.hypot(q.vx, q.vy) || 1, a = (q.age = (q.age || 0) + 1) * q.freq, w = q.amp * (Math.sin(a) - Math.sin(a - q.freq));
         q.x += -q.vy / d * w; q.y += q.vx / d * w;
       }
       if (q.life <= 0 && (q.boom || q.pool)) { more.push(q); if (q.boom) s.events.push({ type: "burst", x: q.x, y: q.y }); }
-      const r = q.r || 6, hit = people.find(([, p]) => !p.inv && !p.down && Math.abs(p.x + 6 - q.x) < 3 + r && Math.abs(p.y + 7 - q.y) < 4 + r);
-      if (hit) { const from = s.events.length; hurt(s, hit[1], q.dmg, hit[1].x + 6 - q.x); tag(s, from, hit[0]); if (!q.flat) q.life = 0; }
+      const r = q.r || 6, hit = !q.cool && people.find(([, p]) => !p.inv && !p.down && Math.abs(p.x + 6 - q.x) < 3 + r && Math.abs(p.y + 7 - q.y) < 4 + r);
+      if (hit) { const from = s.events.length; hurt(s, hit[1], q.dmg, hit[1].x + 6 - q.x); tag(s, from, hit[0]); if (q.home) { q.cool = TUNE.boss.chaser.rest; q.vx = -q.vx * 1.5; q.vy = -q.vy * 1.5; } else if (!q.flat) q.life = 0; }   // 追いかける弾は、当たってもはね返って、また来る
     }
     s.shots = s.shots.filter((q) => q.life > 0);
     for (const q of more) {
