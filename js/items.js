@@ -76,6 +76,10 @@
     necklace: [1, "..yy........yy", ".y............y", ".y............y", ".y............y", "..y..........y", "..yy........yy", "....yy....yy", "......yyyy", ".....11.22", "....1w122223", "....11222223", ".....122223", "......2233", ".......33"],
     fang: [1, "..yy........yy", ".y............y", ".y............y", "..y..........y", "...yy......yy", ".....hhhhhh", ".....HHHHHH", ".....111222", ".....111222", "......11223", "......1123", "......1123", ".......13", ".......1"],
   });
+  // エンチャント台
+  Object.assign(ART, {
+    etable: [2, "...q........q...", "....wwww.wwww...", "...wDDDDwDDDDw..", "...wDvvDwDvvDw..", "...wwwwwwwwwww..", ".rRRRRRRRRRRRRr.", ".rrrrrrrrrrrrrr.", "..RkkkkkkkkkkR..", "...k........k...", "...k........k...", "..kkk......kkk.."],
+  });
   for (const k in ART) for (let i = 1; i < ART[k].length; i++) ART[k][i] = ART[k][i].replace(/ /g, ".").slice(0, 16);
   for (const a of Object.values(ART)) for (let i = 1; i < a.length; i++) a[i] = a[i].padEnd(16, ".");
   // 1マスを埋めるブロックの模様。世界に置いた絵とアイテムの絵の両方に使う。r(色, x, y, 幅, 高さ)
@@ -106,6 +110,11 @@
   for (const i of [1, 2, 3, 4]) { LOOK["p" + i] = ["pick", METAL[i]]; LOOK["a" + i] = ["armor", METAL[i]]; LOOK["b" + i] = ["boots", METAL[i]]; }
 
   Object.assign(LOOK, { xhome: ["compass", METAL[2]], xfire: ["ring", METAL[2]], xring: ["bracelet", METAL[1]], xbolt: ["bell", METAL[2]], xdig: ["glove", ["#e8c088", "#b98350", "#74492c"]], xwind: ["feather", ["#ffffff", "#a8e8c8", "#4a9a80"]], xlife: ["necklace", ["#ffb0b8", "#e23c50", "#7c1a30"]], xhunt: ["fang", ["#ffffff", "#e8dcc0", "#a89470"]] });
+
+  // 合成した装備：虹色がかった色
+  const FUSE = ["#ffffff", "#ff8fd8", "#7a3fb0"];
+  Object.assign(LOOK, { xstorm: ["ring", ["#fff0a0", "#ff7a3c", "#8a2a20"]], xtrail: ["glove", ["#d8fff0", "#5fd0a8", "#2a7a5a"]], xhero: ["necklace", ["#fff6b0", "#ffb52e", "#8a5a10"]], xgate: ["compass", METAL[4]],
+    w5a: ["dual", FUSE], w5b: ["hammer", FUSE], p5: ["pick", FUSE], a5: ["armor", FUSE], b5: ["boots", FUSE], m2c: ["charm", ["#fff0c0", "#c5cede", "#5e6a82"]], m3c: ["charm", ["#ffe0c0", "#e2574c", "#8a3434"]], m5: ["charm", FUSE] });
 
   const cache = {}, urls = {};
   // shadow: 作り方をまだ知らない物は、形だけの影で見せる

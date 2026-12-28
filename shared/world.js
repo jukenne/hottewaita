@@ -6,9 +6,11 @@
   // PLAT は上にだけ乗れる足場。MOSS（水ごけ）・CORE（湧き石）・TRAP（トゲ玉）・BENCH（作業台）・TREASURE（地下の宝箱）はすり抜ける
   const T = { AIR: 0, SOIL: 1, ROCK: 2, BED: 3, PLAT: 4, MOSS: 5, CORE: 6, ORE: 7, TRAP: 8, COPPER: 9, YAMI: 10, BENCH: 11,
     IRON: 12, HOSHI: 13, TRUNK: 14, LEAF: 15, PLANK: 16, BRICK: 17, CLAY: 18, GLASS: 19, KAWARA: 20, LAMP: 21, WOODWALL: 22, STONEWALL: 23, DOOR: 24, LADDER: 25,
-    TORCH: 26, LANTERN: 27, CHEST: 28, ICHEST: 29, COT: 30, TABLE: 31, CHAIR: 32, FLOWER: 33, BOMB: 34, TREASURE: 35 };
+    TORCH: 26, LANTERN: 27, CHEST: 28, ICHEST: 29, COT: 30, TABLE: 31, CHAIR: 32, FLOWER: 33, BOMB: 34, TREASURE: 35,
+    DWALL: 36, DBACK: 37, DPLAT: 38, ETABLE: 39 };
+  // ダンジョン：DWALL（壊せない壁）・DBACK（中の背景。通れて、敵が湧き、物は置けない）・DPLAT（壊せない足場）。ETABLE はエンチャント台
   const SOLID = new Uint8Array(64);
-  for (const k of ["SOIL", "ROCK", "BED", "ORE", "COPPER", "YAMI", "IRON", "HOSHI", "PLANK", "BRICK", "CLAY", "GLASS", "KAWARA", "LAMP", "DOOR"]) SOLID[T[k]] = 1;
+  for (const k of ["SOIL", "ROCK", "BED", "ORE", "COPPER", "YAMI", "IRON", "HOSHI", "PLANK", "BRICK", "CLAY", "GLASS", "KAWARA", "LAMP", "DOOR", "DWALL"]) SOLID[T[k]] = 1;
   // 横の土地（バイオーム）。to はその土地の右はし。danger の分だけ、同じ深さでも敵のレベルが上がる。mobs はその土地だけの敵
   const BIOMES = [
     { name: "草原", danger: 0, mobs: {} },
@@ -47,11 +49,13 @@
   const blocksPeople = (t) => SOLID[t] === 1 && t !== T.DOOR;   // ドアは、人と落とし物だけ通れる
   const isWall = (t) => t === T.WOODWALL || t === T.STONEWALL;   // 背景のかべ。通り抜けられ、敵が湧かない
   // 立てる場所：足もとが床で、頭の上までの2マスが空いている（足場を詰めこんだり、トゲ玉を置いたマスは数えない）
-  const open = (tiles, x, y) => { const t = get(tiles, x, y); return !isSolid(t) && t !== T.PLAT && t !== T.TRAP && !isWall(t); };
+  const isPlat = (t) => t === T.PLAT || t === T.DPLAT;   // 上にだけ乗れる床
+  const open = (tiles, x, y) => { const t = get(tiles, x, y); return !isSolid(t) && !isPlat(t) && t !== T.TRAP && !isWall(t); };
   const standable = (tiles, x, y) => {
     const below = get(tiles, x, y + 1);
-    return (isSolid(below) || below === T.PLAT) && open(tiles, x, y) && open(tiles, x, y - 1);
+    return (isSolid(below) || isPlat(below)) && open(tiles, x, y) && open(tiles, x, y - 1);
   };
+  const inDungeon = (tiles, x, y) => { const t = get(tiles, x, y); return t === T.DBACK || t === T.DPLAT || t === T.TREASURE; };
 
   // 木：幹 h マスと葉。まわりが空いていて、根もとが土のときだけ植わる。戻り値は変えたマス（植えられなければ null）
   const treeTiles = (t) => {
@@ -140,6 +144,61 @@
     return { tiles, ground, home, trees };
   }
 
+  // ---- 地下のダンジョン ----
+  // 2階建て・1階に3部屋。外の壁は壊せず、出入りは左下と右上の入口だけ。上の階へは真ん中の部屋の足場でのぼる。
+  // 宝箱を置く場所（spots）は決まっていて、あけると時間をおいて同じ場所に戻る（中身はあけるたびに決まる）
+  const DW = 46, DH = 25;
+  const SLOTS_X = [[110, 300, 700], [60, 250, 450, 650, 860], [160, 380, 600, 820]];   // 層ごとの、ダンジョンの真ん中のおよその列
+  const NATURAL = new Set([T.AIR, T.SOIL, T.ROCK, T.COPPER, T.IRON, T.ORE, T.YAMI, T.HOSHI, T.MOSS, T.TREASURE]);
+  function stampDungeon(tiles, x0, y0, R) {
+    const set = (x, y, t) => { if (inside(x, y)) tiles[idx(x, y)] = t; };
+    for (let y = y0; y < y0 + DH; y++) for (let x = x0; x < x0 + DW; x++) set(x, y, x < x0 + 2 || x >= x0 + DW - 2 || y < y0 + 2 || y >= y0 + DH - 2 ? T.DWALL : T.DBACK);
+    const slab = y0 + 12, left = x0 + 2, right = x0 + DW - 3, cols = [left + 14, left + 28];
+    for (let x = left; x <= right; x++) set(x, slab, T.DWALL);
+    for (const c of cols) for (const [top, bottom] of [[y0 + 2, slab - 1], [slab + 1, y0 + DH - 3]]) for (let y = top; y <= bottom - 4; y++) set(c, y, T.DWALL);   // 部屋の仕切り（床から4マスは通れる）
+    const mid = left + 21;
+    for (let x = mid - 1; x <= mid + 1; x++) set(x, slab, T.DPLAT);   // 上の階への穴（足場なので、下から通れて上に立てる）
+    [[y0 + 21, -4], [y0 + 18, 1], [y0 + 15, -4]].forEach(([y, dx]) => { for (let k = 0; k < 4; k++) set(mid + dx + k, y, T.DPLAT); });
+    for (let y = y0 + 19; y <= y0 + 22; y++) for (const x of [x0, x0 + 1]) set(x, y, T.DBACK);   // 入口：左下
+    for (let y = y0 + 8; y <= y0 + 11; y++) for (const x of [x0 + DW - 2, x0 + DW - 1]) set(x, y, T.DBACK);   // 入口：右上
+    const tunnel = (x, y, dir) => {   // 入口から、外の洞窟までつなぐ
+      for (let i = 0; i < 40; i++, x += dir) {
+        let air = 0;
+        for (let k = 0; k < 4; k++) { const q = get(tiles, x, y - k); if (q === T.AIR) air++; else if (NATURAL.has(q)) set(x, y - k, T.AIR); }
+        if (air >= 3 && i > 1) break;
+      }
+    };
+    tunnel(x0 - 1, y0 + 22, -1); tunnel(x0 + DW, y0 + 11, 1);
+    const rooms = [];
+    for (const [floor] of [[slab - 1], [y0 + DH - 3]]) for (let r = 0; r < 3; r++) rooms.push({ floor, a: [left, cols[0] + 1, cols[1] + 1][r] + 1, b: [cols[0] - 1, cols[1] - 1, right][r] - 1, r });
+    const spots = [];
+    for (const room of rooms) {
+      if (room.floor > slab && room.r === 1) continue;   // 下の真ん中は、のぼる足場の部屋
+      let x = room.a + 1 + Math.floor(R() * (room.b - room.a - 2)), y = room.floor;
+      if (R() < 0.45) { const lx = Math.max(room.a, Math.min(room.b - 4, x - 2)); for (let k = 0; k < 5; k++) set(lx + k, room.floor - 3, T.DPLAT); x = lx + 2; y = room.floor - 4; }   // 少し高い棚の上
+      set(x, y, T.TREASURE); spots.push(idx(x, y));
+    }
+    return { x: x0, y: y0, w: DW, h: DH, spots };
+  }
+  // ok(i) が false のマス（人の建物・放置部屋のまわり）にはかからないように置く。前の版の世界に足すときにも使う
+  function placeDungeons(tiles, ground, seed, ok = () => true) {
+    const r = { seed: (seed ^ 0x2c1b3c6d) | 0 }, R = () => rng(r), out = [];
+    const bands = [[0, 52, LAYERS[1].top - DH - 2], [1, LAYERS[1].top + 4, LAYERS[2].top - DH - 2], [2, LAYERS[2].top + 4, H - DH - 3]];
+    for (const [layer, top, bottom] of bands) for (const cx of SLOTS_X[layer]) {
+      for (let tryN = 0; tryN < 10; tryN++) {
+        const x0 = Math.max(4, Math.min(W - DW - 4, cx - DW / 2 + Math.round((R() - 0.5) * (tryN ? 90 : 50)))), hill = Math.max(...ground.slice(x0 - 4, x0 + DW + 4));
+        const y0 = Math.max(top, hill + 16) + Math.floor(R() * Math.max(1, bottom - Math.max(top, hill + 16)));
+        if (y0 > bottom || y0 + DH > H - 2) continue;
+        let fine = true;
+        for (let y = y0 - 5; y < y0 + DH + 5 && fine; y++) for (let x = x0 - 8; x < x0 + DW + 8; x++) { const i = idx(x, y); if (!inside(x, y) || (!NATURAL.has(tiles[i]) && tiles[i] !== T.BED) || !ok(i)) { fine = false; break; } }
+        if (!fine || out.some((d) => Math.abs(d.x - x0) < DW + 14 && Math.abs(d.y - y0) < DH + 8)) continue;
+        out.push(stampDungeon(tiles, x0, y0, R));
+        break;
+      }
+    }
+    return out;
+  }
+
   // 放置部屋の見立て：湧き石からつながっている空間を調べ、広さ・段数・水ごけ・トゲ玉から湧き方を決める
   function analyze(tiles, core, coreLevel) {
     const range = CORE_RANGE[coreLevel], mask = new Uint8Array(W * H), queue = [[core.x, core.y]];
@@ -170,7 +229,7 @@
     };
   }
 
-  const api = { TILE, W, H, SKY, T, LAYERS, BIOMES, ZONES, STAR_TOP, CORE_RANGE, layerAt, biomeAt, lvAt, rng, idx, inside, get, isSolid, blocksPeople, isWall, standable, treeTiles, plant, generate, analyze };
+  const api = { TILE, W, H, SKY, T, LAYERS, BIOMES, ZONES, STAR_TOP, CORE_RANGE, layerAt, biomeAt, lvAt, rng, idx, inside, get, isSolid, blocksPeople, isWall, isPlat, inDungeon, standable, treeTiles, plant, generate, analyze, placeDungeons, DW, DH };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWWorld = api;
 })(typeof window !== "undefined" ? window : globalThis);
