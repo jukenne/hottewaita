@@ -484,3 +484,23 @@ test("合成：材料の装備は、エンチャントのない物から先に�
   assert.strictEqual(p.gear.weapon, "w5a"); assert.ok(p.slots.some((c) => c && c.k === "w4a" && c.e && c.e.includes("fury")), "烈火付きは残る");
   p.slots[9] = null; p.slots[13] = { k: "w4a", n: 1, e: ["sharp1"] }; assert.deepStrictEqual(SIM.gearUses(p, { w4a: 1 }).map((u) => u.e), [["sharp1"]]);   // 素の物がなければ、付いている物を使う（画面で「なくなる」と見せる）
 });
+test("ダンジョン：中には足場とはしごだけ置ける。壊すと、もとの背景に戻る。外の壁は掘れないまま", () => {
+  const { s, p } = start(1), d = s.dungeons[0], x = d.x + 6, y = d.y + 19; p.inv = 1e9; SIM.teleport(p, (d.x + 5) * TILE, (d.y + 21) * TILE);
+  assert.strictEqual(s.tiles[idx(x, y)], T.DBACK);
+  SIM.give(p, "plat", 8); SIM.give(p, "ladder", 6); SIM.give(p, "soil", 10); SIM.give(p, "torch", 4);
+  for (const k of ["soil", "torch"]) assert.strictEqual(SIM.canPlace(s, "a", x, y, k), "ふさがってる", k);
+  assert.ok(SIM.place(s, "a", x, y, "plat")); assert.strictEqual(s.tiles[idx(x, y)], T.PLAT);
+  assert.ok(SIM.place(s, "a", x + 1, y, "ladder")); assert.strictEqual(s.tiles[idx(x + 1, y)], T.LADDER);
+  assert.ok(!WD.isSolid(T.PLAT) && !WD.isSolid(T.LADDER), "人も敵も通り抜けられる物だけ");
+  dig(s, x, y); dig(s, x + 1, y); assert.strictEqual(s.tiles[idx(x, y)], T.DBACK); assert.strictEqual(s.tiles[idx(x + 1, y)], T.DBACK);
+  assert.strictEqual(SIM.canPlace(s, "a", d.x, d.y + 10, "plat"), "ふさがってる", "外の壁の上には置けない");
+});
+test("ダンジョン：棚の上の宝箱も、ふつうのくつのジャンプで乗れる高さにある", () => {
+  for (const seed of [1, 2, 3, 42]) {
+    const s = SIM.create(seed);
+    for (const d of s.dungeons) for (const i of d.spots) {
+      const x = i % W, y = Math.floor(i / W), slab = d.y + 12, floor = y < slab ? slab - 1 : d.y + d.h - 3;
+      assert.ok(floor - y <= 3, `${seed} ${x},${y}`);   // 床から3マスまで（ジャンプは約3.5マス）
+    }
+  }
+});

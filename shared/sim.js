@@ -762,11 +762,14 @@
     for (const l of Object.values(s.lairs)) if (list.some(([i]) => inRange(l, i % W, Math.floor(i / W), 1))) viewLair(s, l);
   }
 
+  // ダンジョンの中に置ける物。どちらも人も敵も通り抜けられるので、壁をよけて入る・入口をふさぐことはできない
+  const IN_DUNGEON = new Set(["plat", "ladder"]);
+  const inDungeonRoom = (s, x, y) => (s.dungeons || []).some((d) => x >= d.x && x < d.x + d.w && y >= d.y && y < d.y + d.h);
   function canPlace(s, id, x, y, item) {
     const p = s.players[id], def = ITEMS[item];
     if (!p || !def || p.down || !Number.isInteger(x) || !Number.isInteger(y) || !inside(x, y)) return "だめ";
     const now = get(s.tiles, x, y);
-    if (now !== T.AIR && !(isWall(now) && !isWall(def.tile))) return "ふさがってる";   // かべの上には、家具などを重ねて置ける
+    if (!(now === T.AIR || (now === T.DBACK && IN_DUNGEON.has(item))) && !(isWall(now) && !isWall(def.tile))) return "ふさがってる";   // かべの上には、家具などを重ねて置ける。ダンジョンの中は、足場とはしごだけ
     if (!inReach(p, x, y)) return "遠い";
     if (!count(p, item)) return "持っていない";
     if (def.floor) { const b = get(s.tiles, x, y + 1); if (!isSolid(b) && !isPlat(b)) return "床の上に置こう"; }
@@ -826,7 +829,7 @@
       delete s.lairs[id];
     }
     if (box) delete s.chests[idx(target.x, target.y)];
-    setTile(s, target.x, target.y, T.AIR);
+    setTile(s, target.x, target.y, inDungeonRoom(s, target.x, target.y) ? T.DBACK : T.AIR);   // ダンジョンの中に置いた物を壊すと、もとの背景に戻る
     s.events.push({ type: "dug", x: target.x, y: target.y, tile: t });
   }
 
@@ -1444,7 +1447,7 @@
     return s;
   }
 
-  const api = { gearUses, lootWait, ENCH, enchant, transfer, transferCost, rerollCost, nearTable, enchSlot, giveItem, have, eraOf, isGear, ACC, slotName, sort, loot, USE, CALLS, BOSSES, CORES, callProblem, callBoss, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
+  const api = { IN_DUNGEON, gearUses, lootWait, ENCH, enchant, transfer, transferCost, rerollCost, nearTable, enchSlot, giveItem, have, eraOf, isGear, ACC, slotName, sort, loot, USE, CALLS, BOSSES, CORES, callProblem, callBoss, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWSim = api;
 })(typeof window !== "undefined" ? window : globalThis);

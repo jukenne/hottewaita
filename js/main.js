@@ -557,7 +557,7 @@
 
   function cursor() {
     if (!mouse || !playing || me().down) return null;
-    const { x, y } = mouse, t = get(s.tiles, x, y), empty = t === T.AIR || (HWWorld.isWall(t) && !!item() && !HWWorld.isWall(SIM.ITEMS[item()].tile) && !held.l);
+    const { x, y } = mouse, t = get(s.tiles, x, y), empty = t === T.AIR || (t === T.DBACK && SIM.IN_DUNGEON.has(item()) && !held.l) || (HWWorld.isWall(t) && !!item() && !HWWorld.isWall(SIM.ITEMS[item()].tile) && !held.l);
     const ok = empty ? !(!item() || SIM.canPlace(s, ME, x, y, item())) : ![T.BED, T.DWALL, T.DBACK, T.DPLAT].includes(t) && SIM.inReach(me(), x, y);
     if (!ok) return { x, y, ok, hint: null };
     const v0 = lair() && lair().view, key = [x, y, t, item(), v0 && [v0.perMin, v0.floor, v0.moss.length]].join();

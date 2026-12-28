@@ -63,7 +63,8 @@
       if (!isSolid(get(s.tiles, x, y - 1))) { g.fillStyle = c[3]; g.fillRect(px, py, TILE, 2); }
       return;
     }
-    if (t === T.DBACK || t === T.DPLAT || t === T.TREASURE) dungeonBack(x, y, px, py);
+    const placedIn = (t === T.PLAT || t === T.LADDER) && [[1, 0], [-1, 0], [0, -1], [0, 1]].some(([a, b]) => get(s.tiles, x + a, y + b) === T.DBACK);   // ダンジョンの中に置いた足場・はしご
+    if (t === T.DBACK || t === T.DPLAT || t === T.TREASURE || placedIn) dungeonBack(x, y, px, py);
     if (isSolid(t) && !tex) {
       const lay = layerAt(y), land = biomeAt(x, y), c = t === T.BED ? BED : t === T.ROCK ? ROCKS[land][lay] : SOILS[land][lay];
       g.fillStyle = c[0]; g.fillRect(px, py, TILE, TILE);
@@ -87,7 +88,7 @@
       return;
     }
     if (tex && t !== T.GLASS && t !== T.LADDER && t !== T.DOOR) { HWItems.paint(g, PUT[t], px, py); return; }
-    if (y >= s.ground[x] && t !== T.DBACK && t !== T.DPLAT && t !== T.TREASURE) {
+    if (y >= s.ground[x] && t !== T.DBACK && t !== T.DPLAT && t !== T.TREASURE && !placedIn) {
     const back = BACKS[biomeAt(x, y)][layerAt(y)];
     g.fillStyle = back[0]; g.fillRect(px, py, TILE, TILE);
     g.fillStyle = back[1];
