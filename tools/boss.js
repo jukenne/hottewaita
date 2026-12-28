@@ -2,6 +2,7 @@
 // 「一発勝負」は本番と同じ（全員倒れたら終わり）。「練習」は倒れる寸前に全回復して最後まで戦い、かかる時間と、倒れたはずの回数を見る
 const WD = require("../shared/world.js"), SIM = require("../shared/sim.js"), { TILE, T, W } = WD;
 const SETS = { 1: ["w1a", "p1", "a1", "b1", "m0"], 2: ["w2a", "p2", "a2", "b2", "m0"], 3: ["w3a", "p3", "a3", "b3", "m0"], 4: ["w4a", "p4", "a4", "b4", "m4a"], 5: ["w4a", "p4", "a4", "b4", "m4a"] };
+const JUMP = new Set(["combo", "dive", "noodle", "boulder", "laser"]), STAY = new Set(["chatter", "boomerang", "checker"]);   // 跳んでよける技／その場でよける技
 const START = { 0: 480, 1: 250, 2: 720, 3: 120, 4: 880 };
 function put(s, p, kind) {   // そのボスを呼べる場所に立たせる
   const def = SIM.BOSSES[kind], x = START[Math.max(0, def.biome)];
@@ -16,8 +17,8 @@ function fight(kind, seed, set, people = 1, limit = 6, practice = false) {
     const m = s.mobs.find((q) => q.kind === kind), inputs = {};
     if (!m) break;
     ids.forEach((id, i) => {
-      const p = s.players[id], dx = m.x + m.w / 2 - p.x - 6, near = SIM.stats(p).range + m.w / 2 - 14, danger = m.act === "tell" || m.act === "do", side = m.move === "dash" ? 0 : -Math.sign(dx || 1), want = danger && m.move !== "aim" ? side : Math.abs(dx) > near ? Math.sign(dx) : 0;
-      const jump = f % 50 < 25 && (s.shots.some((q) => !q.wait && Math.abs(q.x - p.x) < 40 && Math.abs(q.y - p.y) < 30) || (danger && m.move === "dash") || want || def.fly);
+      const p = s.players[id], dx = m.x + m.w / 2 - p.x - 6, near = SIM.stats(p).range + m.w / 2 - 14, danger = m.act === "tell" || m.act === "do", hop = JUMP.has(m.move), side = hop ? 0 : -Math.sign(dx || 1), want = danger && !STAY.has(m.move) ? side : Math.abs(dx) > near ? Math.sign(dx) : 0;
+      const jump = f % 50 < 25 && (s.shots.some((q) => !q.wait && Math.abs(q.x - p.x) < 40 && Math.abs(q.y - p.y) < 30) || (danger && hop) || want || def.fly);
       inputs[id] = { left: want < 0, right: want > 0, jump, jumpPressed: jump && f % 25 === 0 };
     });
     if (practice) for (const id of ids) { const p = s.players[id]; if (p.hp <= def.dmg + 2) { p.hp = SIM.stats(p).hp; downs++; } }

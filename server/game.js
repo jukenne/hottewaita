@@ -138,7 +138,7 @@ function createGame(s) {
         me: { hp: p.hp, inv: p.inv, down: p.down, gauge: p.gauge, wave: p.wave, kills: p.kills, warp: p.warp, swing: p.swing, dig: p.dig, deepest: p.deepest },
         ps: people,
         ms: s.mobs.filter(sees).map((m) => [m.id, m.kind, m.lv, r1(m.x), r1(m.y), m.dir, r1(m.vx), m.hp, m.maxHp, m.grow, m.hurt, m.ground ? 1 : 0, ...(m.act ? [m.act, m.move, Math.round(m.tx), Math.round(m.ty), m.safe] : [])]),
-        ss: s.shots.filter(sees).map((q) => [q.id, q.k, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.wait]),
+        ss: s.shots.filter(sees).map((q) => [q.id, q.k, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.wait, q.warn || 0, q.r || 0, q.flat || 0]),
         ds: s.drops.filter(sees).map((d) => [d.id, d.k, d.n, r1(d.x), r1(d.y), d.ground ? 1 : 0, d.t > SIM.TUNE.drop.life - 600 ? d.t : 0]),
       };
       if (tiles.length) msg.tl = tiles;

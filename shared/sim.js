@@ -54,14 +54,14 @@
     obake: { name: "おばけナス", ai: "jelly", hp: 28, w: 12, h: 13, drop: "nasu" },
   };
   // ボス。biome の土地で call のアイテムを使うと現れ、倒すと戦った全員が drop（核）を手に入れる。核がないと、次の時代の装備は作れない。
-  // moves を順番にくり返す。どの技も「予告 → 技 → すき」の順。体力が半分になると rage（速く、弾が多く）になる
+  // moves を順番にくり返す。技はボスごとにちがう（同じ技を持つボスはいない）。どの技も「予告 → 技 → すき」の順。体力が半分になると rage（速く、弾が多く）になる
   const BOSSES = {
-    nakamoto: { name: "蒙古タンメン中本野菜抜き", era: 1, biome: 1, call: "ticket", drop: "kara", hp: 2100, dmg: 3, w: 38, h: 40, speed: 0.9, moves: ["leap", "aim", "leap", "rain"], shot: "soup", come: "「野菜抜き…？ 何もないですよ…？」", down: "どんぶりは空になった。ごちそうさま！" },
-    hanabishi: { name: "花火師", era: 2, biome: 2, call: "hanabi", drop: "tane", hp: 6200, dmg: 5, w: 28, h: 48, speed: 1.3, moves: ["fire", "dash", "aim", "fire", "ring"], shot: "spark", come: "「なんか面白いことしようぜ」", down: "「ハハッ、いい花火だったな！」" },
-    tamori: { name: "タモリくらぶ", era: 3, biome: 3, call: "pad", drop: "ikari", hp: 15000, dmg: 8, w: 28, h: 48, speed: 1.4, moves: ["aim", "dash", "leap", "rain", "dash"], shot: "pad", come: "「いまの、当たってただろ!!」", down: "「…ふう。まあ、いいよ。また泊まりに来な」" },
-    ikoan: { name: "いこあん", era: 4, biome: -1, layer: 2, call: "letter", drop: "megane", hp: 24000, dmg: 10, w: 26, h: 50, speed: 1.2, moves: ["blink", "aim", "blink", "ring", "aim"], shot: "word", come: "「行けたら行く、って言ったのに…」", down: "「…また誘ってくれてもいいけど」" },
-    saruniki: { name: "さるにき", era: 4, biome: 4, call: "banana", drop: "gameki", hp: 27000, dmg: 11, w: 32, h: 46, speed: 1.6, moves: ["leap", "leap", "rain", "dash", "call"], shot: "rock", come: "「わかってるよな？」", down: "「後輩の同期なら、俺の後輩や！」" },
-    dorapa: { name: "ドラパイシヘンジン", era: 5, biome: 4, call: "band", drop: "scarf", hp: 52000, dmg: 13, w: 88, h: 60, size: 128, fly: true, endure: true, speed: 1.6, moves: ["dash", "rain", "aim", "dash", "ring", "leap"], shot: "wave", come: "最高のコンビが、巨大化して現れた！", down: "こらえきれなかった…！" },
+    nakamoto: { name: "蒙古タンメン中本野菜抜き", era: 1, biome: 1, call: "ticket", drop: "kara", hp: 2100, dmg: 3, w: 38, h: 40, speed: 0.9, moves: ["leap", "splash", "noodle", "leap", "boil"], shot: "soup", come: "「野菜抜き…？ 何もないですよ…？」", down: "どんぶりは空になった。ごちそうさま！" },
+    hanabishi: { name: "花火師", era: 2, biome: 2, call: "hanabi", drop: "tane", hp: 6200, dmg: 5, w: 28, h: 48, speed: 1.3, moves: ["fire", "spiral", "rocket", "fire", "fuse"], shot: "spark", come: "「なんか面白いことしようぜ」", down: "「ハハッ、いい花火だったな！」" },
+    tamori: { name: "タモリくらぶ", era: 3, biome: 3, call: "pad", drop: "ikari", hp: 15000, dmg: 8, w: 28, h: 48, speed: 1.4, moves: ["combo", "boomerang", "checker", "combo", "boomerang"], shot: "pad", come: "「いまの、当たってただろ!!」", down: "「…ふう。まあ、いいよ。また泊まりに来な」" },
+    ikoan: { name: "いこあん", era: 4, biome: -1, layer: 2, call: "letter", drop: "megane", hp: 24000, dmg: 10, w: 26, h: 50, speed: 1.2, moves: ["blink", "chatter", "blink", "wordwall", "chatter"], shot: "word", come: "「行けたら行く、って言ったのに…」", down: "「…また誘ってくれてもいいけど」" },
+    saruniki: { name: "さるにき", era: 4, biome: 4, call: "banana", drop: "gameki", hp: 27000, dmg: 11, w: 32, h: 46, speed: 1.6, moves: ["bounce", "boulder", "call", "bounce", "barrage"], shot: "rock", come: "「わかってるよな？」", down: "「後輩の同期なら、俺の後輩や！」" },
+    dorapa: { name: "ドラパイシヘンジン", era: 5, biome: 4, call: "band", drop: "scarf", hp: 52000, dmg: 13, w: 88, h: 60, size: 128, fly: true, endure: true, speed: 1.6, moves: ["dive", "laser", "ring", "dive", "storm", "laser"], shot: "wave", come: "最高のコンビが、巨大化して現れた！", down: "こらえきれなかった…！" },
   };
   for (const k in BOSSES) MOBS[k] = { ...BOSSES[k], boss: true };
   // 持ち物になるもの全部（装備は GEAR）。desc は画面の説明に出る
@@ -908,6 +908,8 @@
     s.events.push({ type: "bossDown", kind: m.kind, x: m.x + m.w / 2, y: m.y + m.h / 2, names });
   }
   const shoot = (s, m, x, y, vx, vy, o) => { if (s.shots.length < 120) s.shots.push({ id: s.nextId++, k: BOSSES[m.kind].shot, x, y, vx, vy, g: 0, wait: 0, life: 200, dmg: Math.max(1, Math.round(BOSSES[m.kind].dmg * 0.7)), ...o }); };
+  // 放り投げて、x1 の高さ y1 に落ちる弾（弾は地形を通り抜けるので、落ちる時間を先に計算しておく）
+  const lob = (s, m, x0, y0, x1, y1, vy, o) => { const g = 0.2, t = Math.max(12, Math.round((-vy + Math.sqrt(vy * vy + 2 * g * Math.max(0, y1 - y0))) / g)); shoot(s, m, x0, y0, (x1 - x0) / t, vy, { g, life: t, ...o }); };
   const ring = (s, m, x, y, n, v, o) => { const a = rng(s) * 6.28; for (let i = 0; i < n; i++) shoot(s, m, x, y, Math.cos(a + i / n * 6.283) * v, Math.sin(a + i / n * 6.283) * v, o); };
   // ボスの足もと：まわりの地形は通り抜け、近くの床に立つ（せまい穴に引っかかって動けなくなるのを防ぐ）
   function floorAt(s, x, y) {
@@ -949,28 +951,80 @@
       if (m.t > (rage ? 34 : 48)) { next("do"); m.sx = m.x; m.sy = m.y; m.ey = def.fly ? m.ty - m.h * 0.6 : floorAt(s, m.tx, p.y + p.h) - m.h; }
     } else if (m.act === "do") {
       let end = 1;
-      if (m.move === "dash") {
-        end = 48; m.vx = m.dir * (rage ? 6.6 : 5.4);
-        if (def.fly) m.y = m.sy + (m.ey - m.sy) * Math.sin(m.t / end * Math.PI); else ease(stand(cx), 7);
-      } else if (m.move === "leap") {
+      const R = rage, gy = floorAt(s, m.tx, m.ty);   // ねらった人の足もとの床
+      const dash = (v) => { m.vx = m.dir * v; if (def.fly) m.y = m.sy + (m.ey - m.sy) * Math.sin(Math.min(1, m.t / end) * Math.PI); else ease(stand(m.x + m.w / 2), 7); };
+      if (m.move === "leap") {   // 中本：どんぶりごと飛びかかり、着地の衝撃波
         end = 46; const k = m.t / end;
         m.vx = (m.tx - m.w / 2 - m.sx) / end; m.dir = m.vx > 0 ? 1 : -1; m.y = m.sy + (m.ey - m.sy) * k - Math.sin(k * Math.PI) * 100;
         if (m.t === end) {
-          for (const d of rage ? [1, -1, 0.55, -0.55] : [1, -1]) shoot(s, m, m.tx, m.ey + m.h - 6, d * 3.4, 0, { life: 70 });
-          for (const d of [-1.6, -0.6, 0.6, 1.6]) shoot(s, m, m.tx, m.ey + m.h - 20, d, -4.6, { g: 0.16, life: 130 });
+          for (const d of R ? [1, -1, 0.55, -0.55] : [1, -1]) shoot(s, m, m.tx, m.ey + m.h - 6, d * 3.4, 0, { life: 70 });
           s.events.push({ type: "slam", x: m.tx, y: m.ey + m.h });
         }
-      } else if (m.move === "aim") {
-        const n = rage ? 5 : 3; end = n * 11;
-        if (m.t % 11 === 0) { m.dir = px > cx ? 1 : -1; const d = Math.hypot(px - cx, py - cy) || 1; shoot(s, m, cx + m.dir * m.w * 0.4, cy - 4, (px - cx) / d * 3.3, (py - cy) / d * 3.3, { life: 150 }); }
-      } else if (m.move === "rain") {
-        const n = rage ? 11 : 7;
-        for (const [, q] of list) shoot(s, m, q.x + 6, q.y - 170, 0, 0, { g: 0.2, wait: 50, life: 130 });
-        for (let i = 0; i < n; i++) shoot(s, m, px + (rng(s) - 0.5) * 420, py - 170, 0, 0, { g: 0.2, wait: 60 + i * 6, life: 190 });
-      } else if (m.move === "ring") ring(s, m, cx, cy, rage ? 14 : 10, 2.3, { life: 140 });
-      else if (m.move === "fire") for (let i = 0; i < (rage ? 4 : 3); i++) shoot(s, m, cx, cy - 10, (px - cx + (i - 1) * 90) / 55, -2.2, { life: 42 + i * 14, boom: 9 });
-      else if (m.move === "blink") { s.events.push({ type: "blink", x: cx, y: cy }); m.x = Math.max(TILE, Math.min((W - 1) * TILE - m.w, px + (rng(s) < 0.5 ? -1 : 1) * 105 - m.w / 2)); m.y = stand(m.x + m.w / 2); m.dir = px > m.x ? 1 : -1; s.events.push({ type: "blink", x: m.x + m.w / 2, y: m.y + m.h / 2 }); }
-      else if (m.move === "call") { const from = reachable(s, tileX(p), tileY(p), 4, 14), own = Object.keys(BIOMES[biomeAt(tileX(p), tileY(p))].mobs); if (from.length && s.mobs.length < 60) for (let i = 0; i < 3; i++) addMob(s, own.length ? own[i % own.length] : "slime", lvAt(tileX(p), tileY(p)), from[Math.floor(rng(s) * from.length)], null); }
+      } else if (m.move === "splash") {   // 中本：スープをまき散らし、落ちた所にしばらく熱い水たまりが残る
+        const n = R ? 5 : 3;
+        for (let i = 0; i < n; i++) lob(s, m, cx, m.y + 8, m.tx + (i - (n - 1) / 2) * 52, gy - 5, -5.2, { pool: 110 });
+      } else if (m.move === "noodle") {   // 中本：めんが床をはうように伸びる（跳んでよける）
+        end = 44;
+        if (m.t % 2 === 0) for (const d of R ? [1, -1] : [1]) shoot(s, m, cx + d * m.dir * (20 + m.t * 10), floorAt(s, cx + d * m.dir * (20 + m.t * 10), m.y + m.h) - 6, 0, 0, { life: 24, flat: 1 });
+      } else if (m.move === "boil") {   // 中本：床のあちこちから、煮えた泡がふき上がる
+        const n = R ? 9 : 6;
+        for (const [, q] of list) shoot(s, m, q.x + 6, floorAt(s, q.x + 6, q.y + q.h) - 4, 0, -3.6, { wait: 50, life: 44, warn: "dot" });
+        for (let i = 0; i < n; i++) { const x = m.tx + (rng(s) - 0.5) * 420; shoot(s, m, x, floorAt(s, x, gy) - 4, 0, -3.6, { wait: 56 + i * 5, life: 44, warn: "dot" }); }
+      } else if (m.move === "fire") for (let i = 0; i < (R ? 4 : 3); i++) shoot(s, m, cx, cy - 10, (m.tx - cx + (i - 1) * 90) / 55, -2.2, { life: 42 + i * 14, boom: 9 });   // 花火師：打ち上げて、空で花開く
+      else if (m.move === "spiral") {   // 花火師：ねずみ花火のように、くるくる回りながら火花をまく
+        end = R ? 90 : 72;
+        if (m.t % 4 === 0) { const arms = R ? 3 : 2; for (let k = 0; k < arms; k++) { const a = m.t * 0.2 + k * 6.283 / arms; shoot(s, m, cx, cy, Math.cos(a) * 2.4, Math.sin(a) * 2.4, { life: 110 }); } }
+      } else if (m.move === "rocket") {   // 花火師：真上へ打ち上げ、ねらった所へ降ってきてはじける
+        shoot(s, m, cx, m.y, 0, -7, { life: 26 });
+        const at = list.map(([, q]) => q.x + 6); if (R) at.push(m.tx - 110, m.tx + 110);
+        at.forEach((x, i) => shoot(s, m, x, m.ty - 170, 0, 0, { g: 0.25, wait: 55 + i * 8, life: 50, boom: 8 }));
+      } else if (m.move === "fuse") {   // 花火師：床に爆竹を並べ、手前から順にはじける
+        const n = R ? 10 : 7;
+        for (let i = 0; i < n; i++) { const x = cx + m.dir * (40 + i * 36); shoot(s, m, x, floorAt(s, x, m.y + m.h) - 6, 0, -3, { wait: 30 + i * 8, life: 30, warn: "dot" }); }
+      } else if (m.move === "combo") {   // タモリくらぶ：突っこんで、ふり返ってもう一度
+        const leg = 40; end = leg * 2 + 8;
+        if (m.t === leg + 4) m.dir = -m.dir;
+        if (m.t < leg || m.t > leg + 8) dash(R ? 6.8 : 5.6); else m.vx = 0;
+      } else if (m.move === "boomerang") {   // タモリくらぶ：コントローラーを投げると、もどってくる
+        const n = R ? 4 : 3; end = n * 8;
+        if (m.t % 8 === 1) { const i = Math.floor(m.t / 8); shoot(s, m, cx, cy - 6, m.dir * 5.2, (i - (n - 1) / 2) * 0.45, { ax: -m.dir * 0.085, life: 170 }); }
+      } else if (m.move === "checker") {   // タモリくらぶ：1列おきにコントローラーが降る。すき間に入ればよけられる
+        end = R ? 42 : 1;
+        if (m.t === 1) m.par = rng(s) < 0.5 ? 0 : 1;
+        if (m.t === 1 || m.t === 42) for (let i = -6; i <= 6; i++) if ((i + 6 + m.par + (m.t === 42 ? 1 : 0)) % 2 === 0) shoot(s, m, m.tx + i * 40, m.ty - 170, 0, 0, { g: 0.22, wait: 55, life: 130 });
+      } else if (m.move === "blink") { s.events.push({ type: "blink", x: cx, y: cy }); m.x = Math.max(TILE, Math.min((W - 1) * TILE - m.w, px + (rng(s) < 0.5 ? -1 : 1) * 105 - m.w / 2)); m.y = stand(m.x + m.w / 2); m.dir = px > m.x ? 1 : -1; s.events.push({ type: "blink", x: m.x + m.w / 2, y: m.y + m.h / 2 }); }   // いこあん：消えて、となりに現れる
+      else if (m.move === "chatter") {   // いこあん：早口のことばが、波打ちながら飛んでくる
+        end = R ? 60 : 40;
+        if (m.t % 5 === 0) { const d = Math.hypot(m.tx - cx, m.ty - cy) || 1; shoot(s, m, cx, cy - 6, (m.tx - cx) / d * 2.8, (m.ty - cy) / d * 2.8, { life: 160, amp: 18, freq: 0.16 }); }
+      } else if (m.move === "wordwall") {   // いこあん：ことばの壁が押し寄せる。あいている高さを通りぬける
+        end = R ? 56 : 1;
+        if (m.t === 1 || m.t === 56) {
+          const gap = rng(s) < 0.5 ? 0 : 3, foot = gy - 7;
+          for (let i = 0; i < 9; i++) if (i < gap || i > gap + 2) shoot(s, m, cx + m.dir * 24, foot - i * 16, m.dir * 2.1, 0, { wait: 30, life: 230, warn: "dot" });
+        }
+      } else if (m.move === "bounce") {   // さるにき：3回はねて近づき、着地のたびに石が飛ぶ
+        const hop = 28; end = hop * 3; const k = (m.t % hop || hop) / hop, i = Math.ceil(m.t / hop);
+        const x0 = m.sx + (m.tx - m.w / 2 - m.sx) * (i - 1) / 3, x1 = m.sx + (m.tx - m.w / 2 - m.sx) * i / 3, ground = floorAt(s, x1 + m.w / 2, m.y + m.h) - m.h;
+        m.vx = (x0 + (x1 - x0) * k) - m.x; m.dir = x1 > x0 ? 1 : -1; m.y = ground - Math.sin(k * Math.PI) * 60;
+        if (m.t % hop === 0) { for (const d of [1, -1]) shoot(s, m, x1 + m.w / 2, ground + m.h - 6, d * 3, 0, { life: 40 }); s.events.push({ type: "slam", x: x1 + m.w / 2, y: ground + m.h }); }
+      } else if (m.move === "boulder") {   // さるにき：大岩を床にころがす（跳んでよける）
+        for (const d of R ? [1, -1] : [1]) shoot(s, m, cx + d * m.dir * 20, m.y + m.h - 13, d * m.dir * 3.4, 0, { life: 200, r: 12 });
+      } else if (m.move === "barrage") {   // さるにき：バナナを高く投げ、落ちるとはじける
+        const n = R ? 5 : 4;
+        for (let i = 0; i < n; i++) lob(s, m, cx, m.y, m.tx + (i - (n - 1) / 2) * 70, gy - 6, -7.5, { boom: 3 });
+      } else if (m.move === "call") { const from = reachable(s, tileX(p), tileY(p), 4, 14), own = Object.keys(BIOMES[biomeAt(tileX(p), tileY(p))].mobs); if (from.length && s.mobs.length < 60) for (let i = 0; i < 3; i++) addMob(s, own.length ? own[i % own.length] : "slime", lvAt(tileX(p), tileY(p)), from[Math.floor(rng(s) * from.length)], null); }   // さるにき：仲間を呼ぶ
+      else if (m.move === "dive") {   // ドラパイシヘンジン：低く急降下しながら横切り、しずくを落とす
+        end = 48; dash(R ? 6.6 : 5.4);
+        if (m.t % 8 === 0) shoot(s, m, cx, m.y + m.h, 0, 2.6, { life: 60 });
+      } else if (m.move === "laser") {   // ドラパイシヘンジン：横一列の光線（予告の線を見て、跳んでよける）
+        end = R ? 32 : 1;
+        if (m.t === 1 || m.t === 32) { const y = m.t === 1 ? m.ty : py; for (let x = -320; x <= 320; x += 14) shoot(s, m, cx + x, y, 0, 0, { wait: 40, life: 18, warn: "row" }); }
+      } else if (m.move === "ring") ring(s, m, cx, cy, R ? 14 : 10, 2.3, { life: 140 });   // ドラパイシヘンジン：全方向に広がる波
+      else if (m.move === "storm") {   // ドラパイシヘンジン：嵐。広く降り注いだあと、まわりに波
+        const n = R ? 14 : 9;
+        for (let i = 0; i < n; i++) shoot(s, m, m.tx + (i / (n - 1) - 0.5) * 600 + (rng(s) - 0.5) * 30, m.ty - 170, 0, 0, { g: 0.2, wait: 50 + (i % 3) * 14, life: 190 });
+        ring(s, m, cx, cy, R ? 10 : 7, 1.8, { life: 150, wait: 70 });
+      }
       if (m.t >= end) next("rest");
     } else {   // すき：止まって息をつく。ここが攻めどき
       ease(def.fly ? stand(cx) + 40 : stand(cx), def.fly ? 3 : 6);
@@ -979,19 +1033,27 @@
     m.x = Math.max(TILE, m.hx - TUNE.boss.roam * TILE, Math.min((W - 1) * TILE - m.w, m.hx + TUNE.boss.roam * TILE, m.x + m.vx));   // 呼んだ場所のまわりで戦う（遠くへ流れていかない）
     m.y = Math.max(0, Math.min((H - 1) * TILE - m.h, m.y));
   }
-  // ボスの弾。地形を通り抜ける。wait の間は予告だけで当たらない。boom があれば最後に花火のように広がる
+  // ボスの弾。地形を通り抜ける。wait の間は予告だけで当たらない。boom があれば最後に花火のように広がり、pool があれば水たまりが残る。
+  // ax は横の加速（もどってくる弾）、amp/freq は波打つ弾、r は当たりの大きさ
   function stepShots(s) {
     if (!s.shots.length) return;
     const people = Object.entries(s.players), more = [];
     for (const q of s.shots) {
       if (q.wait) { q.wait--; continue; }
-      q.vy += q.g; q.x += q.vx; q.y += q.vy; q.life--;
-      if (q.life <= 0 && q.boom) { more.push(q); s.events.push({ type: "burst", x: q.x, y: q.y }); }
-      const hit = people.find(([, p]) => !p.inv && !p.down && Math.abs(p.x + 6 - q.x) < 9 && Math.abs(p.y + 7 - q.y) < 10);
-      if (hit) { const from = s.events.length; hurt(s, hit[1], q.dmg, hit[1].x + 6 - q.x); tag(s, from, hit[0]); q.life = 0; }
+      q.vy += q.g; q.vx += q.ax || 0; q.x += q.vx; q.y += q.vy; q.life--;
+      if (q.amp) {   // 進む向きと直角に、ゆらす
+        const d = Math.hypot(q.vx, q.vy) || 1, a = (q.age = (q.age || 0) + 1) * q.freq, w = q.amp * (Math.sin(a) - Math.sin(a - q.freq));
+        q.x += -q.vy / d * w; q.y += q.vx / d * w;
+      }
+      if (q.life <= 0 && (q.boom || q.pool)) { more.push(q); if (q.boom) s.events.push({ type: "burst", x: q.x, y: q.y }); }
+      const r = q.r || 6, hit = people.find(([, p]) => !p.inv && !p.down && Math.abs(p.x + 6 - q.x) < 3 + r && Math.abs(p.y + 7 - q.y) < 4 + r);
+      if (hit) { const from = s.events.length; hurt(s, hit[1], q.dmg, hit[1].x + 6 - q.x); tag(s, from, hit[0]); if (!q.flat) q.life = 0; }
     }
     s.shots = s.shots.filter((q) => q.life > 0);
-    for (const q of more) { const a = rng(s) * 6.28; for (let i = 0; i < q.boom; i++) s.shots.push({ ...q, id: s.nextId++, boom: 0, life: 75, vx: Math.cos(a + i / q.boom * 6.283) * 2.1, vy: Math.sin(a + i / q.boom * 6.283) * 2.1 }); }
+    for (const q of more) {
+      if (q.pool) { s.shots.push({ ...q, id: s.nextId++, pool: 0, flat: 1, vx: 0, vy: 0, g: 0, life: q.pool }); continue; }
+      const a = rng(s) * 6.28; for (let i = 0; i < q.boom; i++) s.shots.push({ ...q, id: s.nextId++, boom: 0, life: 75, g: 0, vx: Math.cos(a + i / q.boom * 6.283) * 2.1, vy: Math.sin(a + i / q.boom * 6.283) * 2.1 });
+    }
   }
 
   function addMob(s, kind, lv, c, lair) {

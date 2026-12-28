@@ -313,6 +313,16 @@ test("ボス：全員が1回ずつ倒れたら、すぐ消える。呼び出し�
   { const { s, ps: [a, b] } = setup(2); SIM.teleport(b, s.home.x * TILE, s.home.y * TILE); wait(s, 5); ko(s, a); assert.ok(boss(s)); let n = 0; while (boss(s) && n++ < 2000) SIM.step(s, {}); assert.ok(n > 1700 && n < 1900); over(s, false); }   // 離れただけの人は30秒待つ
   { const { s, ps } = setup(2); ko(s, ps[0]); const t = SIM.load(SIM.save(s)); assert.ok(boss(t)); ko(t, t.players.p1); over(t, true); }   // 途中で保存しても、だれが倒れたかを覚えている
 });
+test("ボス：技はボスごとにちがい、どの技も弾の数字が壊れずに出る", () => {
+  const owner = {};
+  for (const [k, b] of Object.entries(SIM.BOSSES)) for (const mv of new Set(b.moves)) { assert.ok(!owner[mv] || owner[mv] === k, `${mv} を ${owner[mv]} と ${k} が使っている`); owner[mv] = k; }
+  for (const kind in SIM.BOSSES) {
+    const { s, p } = start(2); put(s, p, kind); p.inv = 1e9; bag(p, { [SIM.BOSSES[kind].call]: 1 }); wait(s, 20); assert.ok(SIM.use(s, "a", "s9"), kind);
+    const did = new Set(), m = s.mobs.find((q) => q.kind === kind);
+    for (let i = 0; i < 6000 && did.size < new Set(SIM.BOSSES[kind].moves).size; i++) { if (i === 3000) m.hp = m.maxHp * 0.4; wait(s, 1); if (m.act === "do") did.add(m.move); for (const q of s.shots) assert.ok(Number.isFinite(q.x + q.y + q.vx + q.vy), kind + m.move); }
+    assert.strictEqual(did.size, new Set(SIM.BOSSES[kind].moves).size, kind);
+  }
+});
 // ---- 宝箱・アクセサリー・整理 ----
 const GOLD = T.TREASURE, spotOf = (s, ok = () => true) => { const i = s.treasure.find((q) => ok(Math.floor(q / W))); return [i % W, Math.floor(i / W)]; };
 const goTo = (s, p, [x, y]) => { SIM.teleport(p, x * TILE + 2, y * TILE + 1); p.inv = 1e9; };

@@ -32,7 +32,7 @@
   // ボスの絵（64×64 のポーズが 12列×2段）
   const POSE = ["idle", "run", "jump", "fall", "slash", "spin", "dash", "hurt", "cast", "dig", "carry", "chop", "climb", "up", "front", "front_run", "back", "back_run", "back34", "left", "left_run", "left_slash", "arts", "eat"];
   const FACE = {}; for (const k in HWSim.BOSSES) { FACE[k] = new Image(); FACE[k].src = `assets/boss/${k}.png`; }
-  const MOVE_POSE = { leap: "jump", dash: "dash", aim: "slash", rain: "cast", ring: "arts", fire: "up", blink: "spin", call: "arts" };
+  const MOVE_POSE = { leap: "jump", splash: "slash", noodle: "dash", boil: "cast", fire: "up", spiral: "spin", rocket: "up", fuse: "cast", combo: "dash", boomerang: "slash", checker: "cast", blink: "spin", chatter: "arts", wordwall: "arts", bounce: "jump", boulder: "carry", barrage: "up", call: "arts", dive: "dash", laser: "cast", ring: "arts", storm: "arts" };
   const SHOT = { soup: ["#e2552c", "#ffc25a", 6], spark: ["#ffd257", "#ffffff", 5], pad: ["#2b2433", "#e2574c", 6], word: ["#fff6e0", "#34488c", 6], rock: ["#8a7a6e", "#c9b9a8", 7], wave: ["#4aa8d8", "#d8fbff", 7] }, WORDS = "いや要するにつまり実は";
 
   // 置いた物 → 模様か絵の名前
@@ -201,8 +201,12 @@
     const def = HWSim.BOSSES[m.kind], img = FACE[m.kind], size = def.size || 64, cx = m.x + m.w / 2, foot = m.y + m.h, tell = m.act === "tell", tx = m.mx === undefined ? m.tx : m.mx, rage = m.hp < m.maxHp / 2;
     if (tell) {   // 予告：どこが危ないかを、技の前に床や線で見せる
       g.globalAlpha = 0.25 + 0.25 * (Math.floor(time / 5) % 2); g.fillStyle = "#ff5a3c";
-      if (m.move === "dash") g.fillRect(m.dir > 0 ? cx : cx - 290, foot - m.h, 290, m.h);
-      if (m.move === "leap") { g.beginPath(); g.ellipse(tx, foot - 2, m.w * 0.8, 7, 0, 0, 7); g.fill(); g.fillRect(tx - m.w / 2, foot - 120, m.w, 120); }
+      const band = (dir, len, h) => g.fillRect(dir > 0 ? cx : cx - len, foot - h, len, h);
+      if (m.move === "dive") band(m.dir, 290, m.h);
+      if (m.move === "combo") { band(m.dir, 240, m.h); g.globalAlpha /= 2; band(-m.dir, 240, m.h); }
+      if (m.move === "noodle") { band(m.dir, 460, 12); if (rage) band(-m.dir, 460, 12); }
+      if (m.move === "boulder") { band(m.dir, 400, 26); if (rage) band(-m.dir, 400, 26); }
+      if (m.move === "leap" || m.move === "bounce") { g.beginPath(); g.ellipse(tx, foot - 2, m.w * 0.8, 7, 0, 0, 7); g.fill(); if (m.move === "leap") g.fillRect(tx - m.w / 2, foot - 120, m.w, 120); }
       g.globalAlpha = 1;
     }
     const pose = m.grow ? "front" : m.safe ? "hurt" : tell || m.act === "do" ? MOVE_POSE[m.move] : m.act === "rest" ? "idle" : Math.floor(time / 9) % 2 ? "run" : "idle", i = Math.max(0, POSE.indexOf(pose));
@@ -218,14 +222,22 @@
     else if (m.act === "rest") outlined("すき！", cx, m.y - 10, "#8fff9a", 11);
   }
   function drawShot(q, time) {
-    const [a, b, r] = SHOT[q.k];
-    if (q.wait) {   // 落ちてくる所の予告
-      g.globalAlpha = 0.18 + 0.16 * (Math.floor(time / 5) % 2); g.fillStyle = a; g.fillRect(q.x - 5, q.y, 10, 210); g.globalAlpha = 1; outlined("!", q.x, q.y + 172, "#ff7a6b", 14); return;
+    const [a, b, r0] = SHOT[q.k], r = q.r || r0, on = Math.floor(time / 5) % 2;
+    if (q.wait) {   // 予告：落ちてくる列／横に走る線／ここから出る、の3種類
+      g.globalAlpha = 0.18 + 0.16 * on; g.fillStyle = a;
+      if (q.warn === "row") g.fillRect(q.x - 7, q.y - 3, 14, 6);
+      else if (q.warn === "dot") { g.beginPath(); g.arc(q.x, q.y, r + 3, 0, 7); g.fill(); }
+      else { g.fillRect(q.x - 5, q.y, 10, 210); g.globalAlpha = 1; outlined("!", q.x, q.y + 172, "#ff7a6b", 14); }
+      g.globalAlpha = 1; return;
+    }
+    if (q.flat) {   // 床に残る水たまり・はう めん
+      g.globalAlpha = 0.55 + 0.2 * Math.sin(time / 6 + q.id); g.fillStyle = a; g.beginPath(); g.ellipse(q.x, q.y + 3, r + 4, 3, 0, 0, 7); g.fill();
+      g.fillStyle = b; g.fillRect(q.x - 2, q.y + 1 - (time + q.id * 7) % 8, 2, 2); g.globalAlpha = 1; return;
     }
     g.globalAlpha = 0.35; g.fillStyle = b; g.beginPath(); g.arc(q.x, q.y, r + 3 + Math.sin(time / 4) * 1, 0, 7); g.fill(); g.globalAlpha = 1;
     if (q.k === "word") { outlined(WORDS[q.id % WORDS.length], q.x, q.y + 5, a, 14); return; }
     if (q.k === "pad") { g.save(); g.translate(q.x, q.y); g.rotate(time / 6 + q.id); g.drawImage(HWItems.icon("pad"), -7, -7, 14, 14); g.restore(); return; }
-    g.fillStyle = a; g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fill(); g.fillStyle = b; g.beginPath(); g.arc(q.x - 1, q.y - 1, r * 0.5, 0, 7); g.fill();
+    g.fillStyle = a; g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fill(); g.fillStyle = b; g.beginPath(); g.arc(q.x - r * 0.15, q.y - r * 0.15, r * 0.5, 0, 7); g.fill();
   }
 
   function draw(s, me, cursor) {
