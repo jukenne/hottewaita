@@ -277,6 +277,13 @@
     for (const [x, y, r, c, a] of lights) glow(x, y, r + Math.sin(time / 11 + x) * 2, c, a);
     lights = [];
 
+    if (api.bench) {   // 作業台：まわりのチェストを使える範囲を円で見せ、範囲に入っているチェストを光らせる
+      const b = api.bench, r = HWSim.TUNE.benchChests * TILE;
+      g.globalAlpha = 0.5 + 0.15 * Math.sin(time / 15); g.strokeStyle = "#ffd257"; g.lineWidth = 1; g.setLineDash([4, 6]);
+      g.beginPath(); g.arc((b.x + 0.5) * TILE, (b.y + 0.5) * TILE, r, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+      g.globalAlpha = 0.08; g.fillStyle = "#ffd257"; g.fill(); g.globalAlpha = 1;
+      for (const i of b.chests || []) { const x = i % W, y = Math.floor(i / W); g.strokeStyle = "#ffd257"; g.lineWidth = 1; g.strokeRect(x * TILE + 0.5, y * TILE + 0.5, TILE - 1, TILE - 1); }
+    }
     for (const id in s.lairs) {   // 放置部屋：湧く床を光らせ、とどく範囲をわくで見せる
       const l = s.lairs[id], hot = !!(s.players[id] && s.players[id].wave), r = CORE_RANGE[l.level];
       if (Math.abs(l.x * TILE - cam.x - VW / 2) > VW || Math.abs(l.y * TILE - cam.y - VH / 2) > VH) continue;
@@ -413,5 +420,7 @@
     LAYERS.forEach((l, i) => { if (!i) return; c.strokeStyle = "#ffffff55"; c.setLineDash([3, 5]); c.beginPath(); c.moveTo(0, l.top + top); c.lineTo(W, l.top + top); c.stroke(); c.setLineDash([]); c.fillStyle = "#ffffffaa"; c.fillText(l.name, 6, l.top + top + 12); });
     marks(c, s, me, 0, -top, 1, 6);
   }
-  window.HWRender = { draw, follow, minimap, bigmap, cam, VW, VH, onEvent, canvas };
+  // bench は画面側が決める「いま範囲を見せる作業台」（{ x, y, chests }。なければ null）
+  const api = { draw, follow, minimap, bigmap, cam, VW, VH, onEvent, canvas, bench: null };
+  window.HWRender = api;
 })();

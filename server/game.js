@@ -148,7 +148,7 @@ function createGame(s) {
       if (c.ev.length) { msg.ev = c.ev; c.ev = []; }
       // 持ち物などは、変わったときだけ
       if (!c.rate || s.time - c.rateAt > 120) { c.rate = l ? SIM.income(s, c.pid) : null; c.rateAt = s.time; }
-      const own = { ack: c.ack, slots: p.slots, gear: p.gear, ench: p.ench, xp: p.xp, looted: p.looted, found: p.found, did: p.did, beat: p.beat, unlocked: p.unlocked, collected: p.collected, waves: p.waves, chest: l ? l.chest : null, rate: l ? c.rate : null, box: SIM.boxNear(s, c.pid, c.box) ? { i: c.box, slots: s.chests[c.box] } : null };
+      const own = { ack: c.ack, stock: SIM.nearBench(s, p) ? SIM.benchStock(s, c.pid) : null, slots: p.slots, gear: p.gear, ench: p.ench, xp: p.xp, looted: p.looted, found: p.found, did: p.did, beat: p.beat, unlocked: p.unlocked, collected: p.collected, waves: p.waves, chest: l ? l.chest : null, rate: l ? c.rate : null, box: SIM.boxNear(s, c.pid, c.box) ? { i: c.box, slots: s.chests[c.box] } : null };
       const str = JSON.stringify(own);
       if (str !== c.me) { c.me = str; msg.own = own; }
       c.send(msg);
