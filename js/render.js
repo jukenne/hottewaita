@@ -238,8 +238,7 @@
       g.drawImage(img, i % 12 * 64, Math.floor(i / 12) * 64, 64, 64, -size / 2, -size, size, size);
       g.restore();
     }
-    if (tell) outlined("！", cx, m.y - 12, "#ff7a6b", 24);
-    else if (m.act === "rest") outlined("すき！", cx, m.y - 10, "#8fff9a", 11);
+    if (tell) outlined("！", cx, m.y - 12, "#ff7a6b", 24);   // 技のあとのすき（rest）には、文字を出さない（2026-12-28 本人の希望）
   }
   function drawShot(q, time) {
     const [a, b, r0] = SHOT[q.k], r = q.r || r0, on = Math.floor(time / 5) % 2;
