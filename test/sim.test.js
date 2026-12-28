@@ -538,3 +538,15 @@ test("放置部屋の敵の種類：岩の床ではいわころ、その土地�
   const desert = room(250, 64, T.SOIL); assert.ok(desert.kinds.has("saboten") || desert.kinds.has("sasori"));
   const deep = room(440, 200, T.SOIL); assert.ok(deep.kinds.has("bat"));
 });
+test("タモリくらぶ：投げるコントローラーは体力があり、撃ち落とすまで追いかけてくる。技と技の間も短い", () => {
+  const { put } = require("../tools/boss.js"), s = SIM.create(2), p = SIM.join(s, "a"); [p.gear.weapon, p.gear.armor] = ["w3a", "a3"]; p.hp = SIM.stats(p).hp; p.inv = 1e9; put(s, p, "tamori");
+  assert.ok(SIM.BOSSES.tamori.quick < 1);
+  SIM.give(p, "pad", 1); for (let i = 0; i < 20; i++) SIM.step(s, {}); assert.ok(SIM.use(s, "a", "s9"));
+  const m = s.mobs.find((q) => q.kind === "tamori"); m.n = 1; m.hp = m.maxHp = 1e9;   // 次の技を、コントローラー投げに
+  let pad = null; for (let f = 0; f < 1200 && !pad; f++) { p.cool = 1e9; SIM.step(s, {}); pad = s.shots.find((q) => q.home); }
+  assert.ok(pad && pad.hp > 0, "体力のあるコントローラーが飛んでくる");
+  SIM.teleport(p, p.x + 200, p.y); p.cool = 1e9; const d0 = Math.hypot(pad.x - p.x, pad.y - p.y); for (let f = 0; f < 60; f++) { p.cool = 1e9; SIM.step(s, {}); }
+  assert.ok(s.shots.includes(pad) && Math.hypot(pad.x - p.x, pad.y - p.y) < d0, "攻撃しないと消えず、近づいてくる");
+  p.cool = 0; m.x = p.x + 3000; for (let f = 0; f < 600 && s.shots.includes(pad); f++) { SIM.teleport(p, pad.x - 6, pad.y - 7); SIM.step(s, {}); }
+  assert.ok(!s.shots.includes(pad), "攻撃すると撃ち落とせる");
+});
