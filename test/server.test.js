@@ -144,3 +144,16 @@ test("エンチャント：台の近くでの付け替えはサーバーが決�
   a.act("transfer", A, [[B, "sharp2"]]); await until(() => a.own.ack === 6 && a.own.slots.some((c) => c && c.k === "w1a" && c.e && c.e[0] === "sharp2"), "付け替え");
   assert.strictEqual(a.own.xp, 9999 - SIM.TUNE.ench.base - SIM.ENCH.sharp2.cost); assert.ok(!a.own.slots.some((c) => c && c.k === "w1b"));
 });
+test("作業台：みんなで遊ぶときも、まわりのチェストの中身で作れる。中身の数は本人に届き、二重に使われない", async (t) => {
+  const srv = await up(t, tmp(t)), a = await joined(srv, "あき"), b = await joined(srv, "ぼぶ"), s = srv.game.s, p = s.players[a.id], q = s.players[b.id]; p.inv = q.inv = 1e9;
+  let x = SIM.tileX(p), y = SIM.tileY(p); while (s.tiles[idx(x, y + 1)] === T.AIR) y++;
+  s.tiles[idx(x + 1, y)] = T.BENCH; const ci = idx(x + 4, y); s.tiles[ci] = T.CHEST; s.chests[ci] = [{ k: "plank", n: 5 }, ...new Array(19).fill(null)];
+  SIM.teleport(q, p.x, p.y); await until(() => a.own && a.own.stock && a.own.stock.count.plank === 5); await until(() => b.own && b.own.stock && b.own.stock.count.plank === 5);
+  for (let i = 0; i < 3; i++) { a.act("craft", "chair"); b.act("craft", "chair"); }   // いす＝木材2。チェストの5こで2つまで
+  await until(() => a.own.ack === a.n && b.own.ack === b.n);
+  assert.strictEqual(SIM.count(p, "chair") + SIM.count(q, "chair"), 0, "いすは木材から作る");
+  s.chests[ci][0] = { k: "wood", n: 5 }; await until(() => a.own.stock.count.wood === 5);
+  for (let i = 0; i < 3; i++) { a.act("craft", "chair"); b.act("craft", "chair"); }
+  await until(() => a.own.ack === a.n && b.own.ack === b.n); await until(() => SIM.count(p, "chair") + SIM.count(q, "chair") === 2);
+  await wait(200); assert.strictEqual(SIM.count(p, "chair") + SIM.count(q, "chair"), 2); assert.strictEqual(s.chests[ci][0].n, 1);
+});

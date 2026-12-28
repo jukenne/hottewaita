@@ -148,7 +148,10 @@
   const set = (el, str) => { if (el.textContent !== str) el.textContent = str; };
   const bar = (sel, v, str) => { const el = document.querySelector(sel); el.firstElementChild.style.transform = `scaleX(${Math.max(0, Math.min(1, v))})`; set(el.lastElementChild, str); };
   // ---- アイテムの枠と、マウスを乗せたときの説明 ----
-  const costSpan = (k, n) => `<span class="${SIM.have(me(), k) >= n ? "enough" : "short"}"><img src="${HWItems.url(k)}" alt="">${SIM.nameOf(k)} ${SIM.have(me(), k)}/${n}</span>`;
+  // 作業台の近くでは、まわりのチェストの中身も作るのに使える（数に足して見せる）
+  const stock = () => (SIM.nearBench(s, me()) ? SIM.benchStock(s, ME) : null);
+  const haveAll = (k, st) => SIM.have(me(), k) + ((st && st.count[k]) || 0);
+  const costSpan = (k, n, st) => `<span class="${haveAll(k, st) >= n ? "enough" : "short"}"><img src="${HWItems.url(k)}" alt="">${SIM.nameOf(k)} ${haveAll(k, st)}/${n}</span>`;
   // エンチャントの名前の一覧（レアは金色）
   const enchHtml = (e) => (e && e.length ? `<div class="enchs">${e.map((k) => `<span class="${SIM.ENCH[k].rare ? "rare" : ""}">${SIM.ENCH[k].name}</span>`).join("")}</div>` : "");
   // 中身のある枠・空の枠。ref は枠の呼び名（s0 など）で、ドラッグの行き先と説明の両方に使う
@@ -234,7 +237,7 @@
     b.append(img);
     if (opt.mark) { const m = document.createElement("em"); m.textContent = "✓"; b.append(m); }
     b.onclick = (e) => {
-      const g = SIM.GEAR[key], risky = g && g.fuse && SIM.canPay(me(), SIM.recipe(key).cost) && SIM.gearUses(me(), SIM.recipe(key).cost).filter((u) => u.e.length);
+      const g = SIM.GEAR[key], st = stock(), risky = g && g.fuse && SIM.canPay(me(), SIM.recipe(key).cost, st) && SIM.gearUses(me(), SIM.recipe(key).cost, st).filter((u) => u.e.length);
       if (risky && risky.length && sure !== "make:" + key) { sure = "make:" + key; toast(`エンチャント付きの${risky.map((u) => SIM.nameOf(u.k)).join("・")}がなくなる。もう一度クリックで作る`, 4000); b.blur(); return; }
       sure = "";
       for (let i = e.shiftKey && SIM.MAKE[key] ? 5 : 1; i > 0; i--) act("craft", key); b.blur(); redo();
@@ -246,9 +249,9 @@
   let sure = "";   // 取り返しのつかない操作の「もう一度押すと確定」。何を押したかを覚える
   // 合成で、どの装備がなくなるか
   const usesHtml = (key) => {
-    const r = SIM.recipe(key), list = SIM.gearUses(me(), r.cost);
+    const r = SIM.recipe(key), list = SIM.gearUses(me(), r.cost, stock());
     if (!list.length) return "";
-    return `<div class="do">なくなる装備${list.map((u) => `<br>・${SIM.nameOf(u.k)}${u.ref[0] === "w" ? "（身につけている物）" : ""}${u.e.length ? `<span class="down">（${u.e.map((k) => SIM.ENCH[k].name).join("・")} 付き）</span>` : ""}`).join("")}</div>`;
+    return `<div class="do">なくなる装備${list.map((u) => `<br>・${SIM.nameOf(u.k)}${u.ref[0] === "w" ? "（身につけている物）" : u.ref[0] === "b" ? "（チェストの中）" : ""}${u.e.length ? `<span class="down">（${u.e.map((k) => SIM.ENCH[k].name).join("・")} 付き）</span>` : ""}`).join("")}</div>`;
   };
   const SPEC = {
     weapon: [["強さ", "atk"], ["速さ", "interval", (v) => (60 / v).toFixed(1) + "回/秒", true], ["範囲", "range"], ["いちどに当たる数", "targets"]],
@@ -265,10 +268,10 @@
   }
   function tipHtml(key) {
     const p = me(), g = SIM.GEAR[key], m = SIM.MATERIALS[key], r = SIM.recipe(key), head = (name, right, tier) => `<span class="kind">${right}</span><span class="t${tier || 0}">${name}</span><br>`;
-    const act = !SIM.canPay(p, r.cost) ? "素材が足りない" : !r.hand && !SIM.nearBench(s, p) ? "作業台の近くで作れる" : g ? "クリックで作る" : `クリックで${r.n || 1}こ作る（Shift で5回）`;
+    const st = stock(), act = !SIM.canPay(p, r.cost, st) ? "素材が足りない" : !r.hand && !SIM.nearBench(s, p) ? "作業台の近くで作れる" : g ? "クリックで作る" : `クリックで${r.n || 1}こ作る（Shift で5回）`;
     if (!SIM.known(p, key)) return head("???", g ? SIM.slotName(g) : "道具") + (r.late ? "まだ作り方が分からない。もっと深くに手がかりがあるらしい。" : g && g.fuse ? "材料の装備をそろえると、作り方が分かる。" : g ? "新しい素材を見つけると、作り方が分かる。" : "この時代のボスを呼び出す物らしい。新しい土地の敵の素材に手がかりがある。");
     return head(g ? g.name : m.name, g ? SIM.slotName(g) : `持っている数 ${SIM.count(p, key)}`, g && g.tier) + (g ? (g.desc ? g.desc + "<br>" : "") + specHtml(key) : m.desc)
-      + `<div class="do">必要な素材${g && g.fuse ? "（材料の装備と、付いていたエンチャントはなくなる。エンチャントのない物から先に使う）" : ""}<div class="cost">${Object.entries(r.cost).map(([k, n]) => costSpan(k, n)).join("")}</div></div>${g && g.fuse ? usesHtml(key) : ""}<div class="do">${act}</div>`;
+      + `<div class="do">必要な素材${g && g.fuse ? "（材料の装備と、付いていたエンチャントはなくなる。エンチャントのない物から先に使う）" : ""}<div class="cost">${Object.entries(r.cost).map(([k, n]) => costSpan(k, n, st)).join("")}</div></div>${g && g.fuse ? usesHtml(key) : ""}<div class="do">${act}</div>`;
   }
   function refTip(ref) {
     const c = SIM.at(s, ME, ref);
@@ -295,12 +298,12 @@
   let bagKey = "", tab = "tool";
   const TABS = [["tool", "道具", "冒険と放置部屋の道具"], ["gear", "装備", ""], ["fuse", "合成", "装備と装備を合わせる"], ["ench", "エンチャント", ""], ["boss", "ボス", "ボスの呼び出し（決まった土地で、手に持って右クリック）"], ["build", "建築", "建物のブロック・かべ・ドア"], ["home", "家具", "チェスト・ベッド・かざり"]];
   function bagPanel() {
-    const p = me(), near = SIM.nearBench(s, p), can = (k) => SIM.canCraft(p, k) && (SIM.recipe(k).hand || near), gearKeys = Object.keys(SIM.GEAR), has = (k) => p.gear[SIM.GEAR[k].slot] === k || SIM.count(p, k) > 0;
+    const p = me(), near = SIM.nearBench(s, p), pool = near ? SIM.benchStock(s, ME) : null, can = (k) => SIM.canCraft(p, k, pool) && (SIM.recipe(k).hand || near), gearKeys = Object.keys(SIM.GEAR), has = (k) => p.gear[SIM.GEAR[k].slot] === k || SIM.count(p, k) > 0;
     const better = (k) => SIM.GEAR[k].slot !== "acc" && !SIM.GEAR[k].fuse && SIM.GEAR[k].tier > SIM.GEAR[p.gear[SIM.GEAR[k].slot]].tier;
-    $("bagOpen").classList.toggle("ready", gearKeys.some((k) => SIM.canCraft(p, k) && better(k)) || (!p.did["make:bench"] && SIM.canCraft(p, "bench")));
+    $("bagOpen").classList.toggle("ready", gearKeys.some((k) => SIM.canCraft(p, k, pool) && better(k)) || (!p.did["make:bench"] && SIM.canCraft(p, "bench")));
     if ($("window").hidden) return;
     if (boxAt !== null && (!isBox(s.tiles[boxAt]) || !SIM.inReach(p, boxAt % W, Math.floor(boxAt / W)))) closeBox();   // 離れたら閉じる
-    const mine = boxAt === null, box = mine ? SIM.chestNear(s, ME) : SIM.boxNear(s, ME, boxAt), table = SIM.nearTable(s, p), key = JSON.stringify([p.gear, p.ench, p.xp, p.slots, p.found, p.unlocked, near, table, box, boxAt, tab, hold, ench, sure]);
+    const mine = boxAt === null, box = mine ? SIM.chestNear(s, ME) : SIM.boxNear(s, ME, boxAt), table = SIM.nearTable(s, p), key = JSON.stringify([p.gear, p.ench, p.xp, p.slots, p.found, p.unlocked, near, table, box, boxAt, tab, hold, ench, sure, pool && pool.count]);
     if (key === bagKey) return;   // 変わったときだけ描きなおす
     bagKey = key;
     const f = $("face").getContext("2d"); f.imageSmoothingEnabled = false; f.clearRect(0, 0, 64, 64); f.drawImage(HWSprites.get("idle", { suit: SIM.GEAR[p.gear.armor].tier }), 0, -2, 64, 64);
@@ -313,7 +316,7 @@
     fill($("bag"), names("s", HANDS, SIM.TUNE.bag)); fill($("hand"), names("s", 0, HANDS));
     $("chestBox").hidden = !box; if (box) { if (bagPanel.box !== boxAt) { bagPanel.box = boxAt; $("chest").replaceChildren(); } fill($("chest"), names(mine ? "c" : `b${boxAt}-`, 0, box.length)); }
     set($("boxName"), mine ? "湧き石の箱" : s.tiles[boxAt] === T.ICHEST ? "鉄のチェスト" : "木のチェスト"); $("stash").hidden = mine; $("chestBox").className = mine ? "" : "wood";
-    set($("makeTitle"), tab === "ench" ? (table ? "エンチャント台" : "エンチャント（エンチャント台の近くで使える）") : near ? "作業台で作る" : "手で作る（点線の物は、作業台の近くで作れる）");
+    set($("makeTitle"), tab === "ench" ? (table ? "エンチャント台" : "エンチャント（エンチャント台の近くで使える）") : near ? (pool && pool.chests.length ? `作業台で作る（まわり${SIM.TUNE.benchChests}マスのチェスト${pool.chests.length}つの中身も使う）` : "作業台で作る") : "手で作る（点線の物は、作業台の近くで作れる）");
     const make = JSON.stringify([tab, near, table, p.found, p.unlocked, gearKeys.map(has), [...Object.keys(SIM.MAKE), ...gearKeys].map(can), tab === "ench" && [p.slots, p.gear, p.ench, p.xp, ench, sure]]);
     if (make === bagPanel.make) return;
     bagPanel.make = make;
@@ -586,12 +589,20 @@
     if (held.r) putDown();
     events();
   }
+  // 作業台にふれている間（作業台の近くで作る画面を開いている・カーソルを作業台に合わせている）は、まわりのチェストを使える範囲を見せる
+  function benchView() {
+    if (!playing) return null;
+    if (!$("window").hidden && tab !== "ench" && SIM.nearBench(s, me())) { const st = SIM.benchStock(s, ME); if (st) return st; }
+    if (mouse && get(s.tiles, mouse.x, mouse.y) === T.BENCH) return { x: mouse.x, y: mouse.y, chests: [] };
+    return null;
+  }
   let last = performance.now(), acc = 0, frame = 0;
   function loop(now) {
     requestAnimationFrame(loop);   // 先に次を予約する。途中で1回失敗しても、画面が止まったままにならない
     acc = Math.min(100, acc + now - last); last = now;
     while (acc >= 1000 / 60) { acc -= 1000 / 60; if (playing) tick(); }
     if (!playing) HWRender.follow(me());
+    HWRender.bench = benchView();
     HWRender.draw(s, me(), cursor());
     if (frame++ % 6 === 0) panel();
   }

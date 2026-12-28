@@ -504,6 +504,24 @@ test("ダンジョン：棚の上の宝箱も、ふつうのくつのジャン�
     }
   }
 });
+test("作業台：半径10マスのチェストの中身も作るのに使える。持ち物から先に使い、入りきらなければ元に戻る", () => {
+  const { s, p } = roomy(), bx = CX + 1, by = F; s.tiles[idx(bx, by)] = T.BENCH;
+  const chestAt = (x, y, slots) => { s.tiles[idx(x, y)] = T.CHEST; s.chests[idx(x, y)] = [...slots, ...new Array(20 - slots.length).fill(null)]; return s.chests[idx(x, y)]; };
+  const near = chestAt(CX + 8, F, [{ k: "copper", n: 15 }, { k: "neba", n: 10 }]), away = idx(bx + 11, by); chestAt(bx + 11, by, [{ k: "copper", n: 50 }]);   // 11マス先は範囲の外
+  bag(p, { copper: 10, neba: 15 }); p.found.copper = 1;
+  const st = SIM.benchStock(s, "a"); assert.deepStrictEqual(st.chests, [idx(CX + 8, F)]); assert.strictEqual(st.count.copper, 15);
+  assert.ok(!SIM.canCraft(p, "w1a"), "持ち物だけでは足りない"); assert.ok(SIM.canCraft(p, "w1a", st));
+  assert.ok(SIM.craft(s, "a", "w1a"));   // 銅20・ねば20：持ち物の銅10・ねば15を使い切り、残りをチェストから
+  assert.strictEqual(have(p, "copper"), 0); assert.strictEqual(have(p, "neba"), 0); assert.strictEqual(near[0].n, 5); assert.strictEqual(near[1].n, 5); assert.strictEqual(s.chests[away][0].n, 50);
+  for (const c of p.slots.keys()) p.slots[c] = { k: "soil", n: 64 }; near[0].n = 30; near[1].n = 30; const before = JSON.stringify(near);
+  assert.ok(!SIM.craft(s, "a", "p1")); assert.strictEqual(JSON.stringify(s.chests[idx(CX + 8, F)]), before, "持ち物がいっぱいで作れなかったら、チェストの中身も元のまま");
+});
+test("作業台：合成の材料の装備も、まわりのチェストから使える（持ち物と身につけている物が先）", () => {
+  const { s, p } = roomy(); s.tiles[idx(CX + 1, F)] = T.BENCH; s.tiles[idx(CX + 5, F)] = T.CHEST; s.chests[idx(CX + 5, F)] = [{ k: "w3a", n: 1 }, { k: "hoshi", n: 30 }, ...new Array(18).fill(null)];
+  p.found.w3a = p.found.w4a = 1; p.gear.weapon = "w4a"; bag(p, { megane: 1 });
+  const st = SIM.benchStock(s, "a"); assert.deepStrictEqual(SIM.gearUses(p, SIM.recipe("w5a").cost, st).map((u) => u.ref).sort(), [`b${idx(CX + 5, F)}-0`, "w-weapon"]);
+  assert.ok(SIM.craft(s, "a", "w5a")); assert.strictEqual(p.gear.weapon, "w5a"); assert.ok(s.chests[idx(CX + 5, F)].every((c) => !c));
+});
 test("放置部屋の敵の種類：岩の床ではいわころ、その土地の敵、ふかい闇ではかげコウモリも湧き、どれも同じ硬さ。留守の稼ぎにも入る", () => {
   const room = (CX, CY, floor) => {
     const s = SIM.create(1); SIM.join(s, "a"); s.players.a.x = 10; s.players.a.y = 10; SIM.leave(s, "a");

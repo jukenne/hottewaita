@@ -28,6 +28,7 @@
     bomb: { wait: 90, dig: 2.6, hit: 3.6, dmg: 60 },   // 火をつけてから爆発まで／掘れる半径／敵に当たる半径（マス）
     potion: 12,             // しずくの薬で治る体力
     bench: 4.5 * TILE,      // 作業台を使える距離
+    benchChests: 10,        // 作業台から この半径（マス）にあるチェストの中身も、作るのに使える
     waveKills: 25, waveFrames: 600, waveRate: 5, waveMax: 1.8,
     spawnGrow: 30,          // 湧いてから動き出すまで（この間は無害）
     trap: { dmg: 7, every: 30 },
@@ -661,17 +662,45 @@
     return false;
   }
   const nearBench = (s, p) => nearTile(s, p, T.BENCH, TUNE.bench);
+  // いちばん近い、使える作業台の場所
+  function benchAt(s, p) {
+    if (!p) return null;
+    const px = tileX(p), py = tileY(p), r = Math.ceil(TUNE.bench / TILE);
+    let best = null, bd = Infinity;
+    for (let y = py - r; y <= py + r; y++) for (let x = px - r; x <= px + r; x++) {
+      if (get(s.tiles, x, y) !== T.BENCH) continue;
+      const d = Math.hypot((x + 0.5) * TILE - p.x - 6, (y + 0.5) * TILE - p.y - 7);
+      if (d <= TUNE.bench && d < bd) { bd = d; best = { x, y }; }
+    }
+    return best;
+  }
+  // 作業台のまわりのチェストにある物（作るのに使える）。count は種類ごとの数、gear は装備の一覧、chests は近い順のチェストの番号
+  // みんなで遊ぶときの画面側はチェストの中身を知らないので、サーバーが数えた値（s.remoteStock）を使う
+  function benchStock(s, id) {
+    if (s.remoteStock !== undefined) return s.remoteStock;
+    const b = benchAt(s, s.players[id]);
+    if (!b) return null;
+    const out = { x: b.x, y: b.y, count: {}, gear: [], chests: [] };
+    const far = (i) => Math.hypot(i % W - b.x, Math.floor(i / W) - b.y);
+    const list = Object.keys(s.chests).map(Number).filter((i) => (s.tiles[i] === T.CHEST || s.tiles[i] === T.ICHEST) && far(i) <= TUNE.benchChests).sort((a, c) => far(a) - far(c));
+    for (const i of list) {
+      out.chests.push(i);
+      s.chests[i].forEach((c, j) => { if (!c) return; out.count[c.k] = (out.count[c.k] || 0) + c.n; if (isGear(c.k)) out.gear.push({ ref: `b${i}-${j}`, k: c.k, e: c.e || [] }); });
+    }
+    return out;
+  }
   const recipe = (key) => (Object.hasOwn(MAKE, key) ? MAKE[key] : Object.hasOwn(GEAR, key) && GEAR[key].cost ? GEAR[key] : null);
   // 合成の作り方は、材料の装備をどれも一度は手にしていると分かる
   const known = (p, key) => { const r = recipe(key); return !r ? true : r.late ? p.unlocked : r.fuse ? Object.keys(r.cost).filter(isGear).every((k) => p.found[k] || p.did["make:" + k] || have(p, k)) : !r.main || !!p.found[r.main]; };
   // 素材がそろっているか（作業台の近くかどうかは別）
-  const canCraft = (p, key) => { const r = recipe(key); return !!r && known(p, key) && canPay(p, r.cost); };
+  // stock は作業台のまわりのチェストの中身（benchStock）。作業台の近くでだけ渡す
+  const canCraft = (p, key, stock) => { const r = recipe(key); return !!r && known(p, key) && canPay(p, r.cost, stock); };
   function craft(s, id, key) {
-    const p = s.players[id], r = recipe(key);
-    if (!p || !r || p.down || !canCraft(p, key) || (!r.hand && !nearBench(s, p))) return false;
-    const keep = JSON.stringify([p.slots, p.gear, p.ench || {}, p.hp]);
-    pay(p, r.cost);
-    if (give(p, key, r.n || 1)) { [p.slots, p.gear, p.ench, p.hp] = JSON.parse(keep); s.events.push({ type: "full", who: id }); return false; }   // 入る場所がなければ、作らなかったことにする
+    const p = s.players[id], r = recipe(key), stock = p && nearBench(s, p) ? benchStock(s, id) : null;
+    if (!p || !r || p.down || !canCraft(p, key, stock) || (!r.hand && !nearBench(s, p))) return false;
+    const boxes = stock ? stock.chests : [], keep = JSON.stringify([p.slots, p.gear, p.ench || {}, p.hp, boxes.map((i) => s.chests[i])]);
+    pay(p, r.cost, stock, s);
+    if (give(p, key, r.n || 1)) { let back; [p.slots, p.gear, p.ench, p.hp, back] = JSON.parse(keep); boxes.forEach((i, n) => s.chests[i].splice(0, s.chests[i].length, ...back[n])); s.events.push({ type: "full", who: id }); return false; }   // 入る場所がなければ、作らなかったことにする
     p.did["make:" + key] = 1;
     const g = Object.hasOwn(GEAR, key) && GEAR[key];
     const cur = g && g.slot !== "acc" && GEAR[p.gear[g.slot]];
@@ -726,22 +755,31 @@
   // 装備は、身につけている物も材料にできる（はずした所は、いちばん下の装備に戻る）
   const BASE = { weapon: "w0", pick: "p0", armor: "a0", boots: "b0", charm: "m0" };
   const have = (p, k) => count(p, k) + (isGear(k) ? WORN.filter((q) => p.gear[q] === k).length : 0);
-  const canPay = (p, cost) => Object.keys(cost).every((k) => have(p, k) >= cost[k]);
+  const canPay = (p, cost, stock) => Object.keys(cost).every((k) => have(p, k) + ((stock && stock.count[k]) || 0) >= cost[k]);
   // 材料にする装備の順番：エンチャントのない物（持ち物 → 身につけている物）を先に、付いている物は最後。合成で、当たりのエンチャント付きが消えないように
   // 戻り値は [{ ref: "s12" か "w-weapon", k, e }]（画面で「なくなる装備」を見せるのにも使う）
-  function gearUses(p, cost) {
+  function gearUses(p, cost, stock) {
     const out = [];
     for (const k in cost) {
       if (!isGear(k)) continue;
-      const all = [...p.slots.map((c, i) => c && c.k === k && { ref: "s" + i, k, e: c.e || [] }), ...WORN.map((q) => p.gear[q] === k && { ref: "w-" + q, k, e: (p.ench && p.ench[q]) || [] })].filter(Boolean);
+      const all = [...p.slots.map((c, i) => c && c.k === k && { ref: "s" + i, k, e: c.e || [] }), ...WORN.map((q) => p.gear[q] === k && { ref: "w-" + q, k, e: (p.ench && p.ench[q]) || [] }), ...((stock && stock.gear) || []).filter((g) => g.k === k)].filter(Boolean);   // 作業台のまわりのチェストの装備は、持ち物・身につけている物のあと
       out.push(...all.sort((a, b) => (a.e.length ? 1 : 0) - (b.e.length ? 1 : 0)).slice(0, cost[k]));
     }
     return out;
   }
-  const pay = (p, cost) => {
-    const uses = gearUses(p, cost);
-    for (const u of uses) { if (u.ref[0] === "s") p.slots[Number(u.ref.slice(1))] = null; else { const q = u.ref.slice(2); setWorn(p, q, isAcc(q) ? null : { k: BASE[q], n: 1 }); } }
-    for (const k in cost) if (!isGear(k)) take(p, k, cost[k]);
+  // 払う：持ち物（と身につけている物）から先に使い、足りない分を作業台のまわりのチェストから近い順に使う
+  const pay = (p, cost, stock, s) => {
+    const uses = gearUses(p, cost, stock);
+    for (const u of uses) {
+      if (u.ref[0] === "s") p.slots[Number(u.ref.slice(1))] = null;
+      else if (u.ref[0] === "b") { const [i, j] = u.ref.slice(1).split("-").map(Number); s.chests[i][j] = null; }
+      else { const q = u.ref.slice(2); setWorn(p, q, isAcc(q) ? null : { k: BASE[q], n: 1 }); }
+    }
+    for (const k in cost) {
+      if (isGear(k)) continue;
+      let left = take(p, k, cost[k]);
+      for (const i of (stock && s && stock.chests) || []) for (const [j, c] of s.chests[i].entries()) { if (left <= 0 || !c || c.k !== k) continue; const m = Math.min(left, c.n); c.n -= m; left -= m; if (!c.n) s.chests[i][j] = null; }
+    }
     p.hp = Math.max(1, Math.min(p.hp, stats(p).hp));
   };
 
@@ -1464,7 +1502,7 @@
     return s;
   }
 
-  const api = { ROCKY, IN_DUNGEON, gearUses, lootWait, ENCH, enchant, transfer, transferCost, rerollCost, nearTable, enchSlot, giveItem, have, eraOf, isGear, ACC, slotName, sort, loot, USE, CALLS, BOSSES, CORES, callProblem, callBoss, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
+  const api = { benchAt, benchStock, ROCKY, IN_DUNGEON, gearUses, lootWait, ENCH, enchant, transfer, transferCost, rerollCost, nearTable, enchSlot, giveItem, have, eraOf, isGear, ACC, slotName, sort, loot, USE, CALLS, BOSSES, CORES, callProblem, callBoss, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWSim = api;
 })(typeof window !== "undefined" ? window : globalThis);
