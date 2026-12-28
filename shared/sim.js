@@ -538,6 +538,7 @@
     const n = Math.min(TUNE.ench.max, 1 + Math.floor(rng(s) * (tier >= 3 ? 3 : tier >= 1 ? 2 : 1)));
     setGear(p, hit.q, hit.c, rollEnch(s, enchSlot(hit.c.k), n, false));
     if (hit.q.worn) p.hp = Math.min(p.hp, stats(p).hp);
+    p.did.ench = 1;
     s.events.push({ type: "enchant", k: hit.c.k, x: p.x, y: p.y });
     return true;
   }
@@ -565,6 +566,7 @@
     for (const src of new Set(picks.map((q) => q[0]).filter((q) => q !== ref))) spot(s, id, src).set(null);
     setGear(p, hit.q, hit.c, picks.map((q) => q[1]));
     if (hit.q.worn) p.hp = Math.min(p.hp, stats(p).hp);
+    p.did.ench = 1;
     s.events.push({ type: "enchant", k: hit.c.k, x: p.x, y: p.y, moved: true });
     return true;
   }

@@ -46,9 +46,24 @@
     return isWall(up) ? up : 0;
   }
   let lights = [];
+  // ダンジョン：層ごとに少し色を変えた、壊せない石組み。中の背景は暗いレンガ
+  const DUN = [["#5b4a63", "#76628a", "#3a2e42", "#9c86b0"], ["#3f5a66", "#56788a", "#283b44", "#86aabb"], ["#4a3a6e", "#644f94", "#2c2244", "#9a82d0"]];
+  const DBG = [["#2b2131", "#33283b"], ["#182630", "#1f303b"], ["#1d1530", "#251c3b"]];
+  function dungeonBack(x, y, px, py) {
+    const c = DBG[layerAt(y)]; g.fillStyle = c[0]; g.fillRect(px, py, TILE, TILE); g.fillStyle = c[1];
+    const off = y % 2 ? 4 : 0; g.fillRect(px, py + 7, TILE, 1); g.fillRect(px + ((off + 12) % 16), py, 1, 7); g.fillRect(px + ((off + 4) % 16), py + 8, 1, 8);
+    if ((x * 7 + y * 13) % 53 === 0) lights.push([px + 8, py + 6, 26, "#c08bff", 0.22]);   // ところどころの淡い光
+  }
   function tileAt(s, x, y, time) {
     const t = get(s.tiles, x, y), px = x * TILE, py = y * TILE, tex = HWItems.TEX[PUT[t]];
     if (LIGHTS[t]) lights.push([px + 8, py + (t === T.TORCH ? 4 : 8), ...LIGHTS[t]]);
+    if (t === T.DWALL) {
+      const c = DUN[layerAt(y)]; g.fillStyle = c[2]; g.fillRect(px, py, TILE, TILE);
+      for (let k = 0; k < 2; k++) for (let bx = -((y * 2 + k) % 2) * 4; bx < 16; bx += 8) { const a = Math.max(0, bx + 1), b = Math.min(16, bx + 8); if (b > a) { g.fillStyle = c[0]; g.fillRect(px + a, py + k * 8 + 1, b - a, 6); g.fillStyle = c[1]; g.fillRect(px + a, py + k * 8 + 1, b - a, 1); } }
+      if (!isSolid(get(s.tiles, x, y - 1))) { g.fillStyle = c[3]; g.fillRect(px, py, TILE, 2); }
+      return;
+    }
+    if (t === T.DBACK || t === T.DPLAT || t === T.TREASURE) dungeonBack(x, y, px, py);
     if (isSolid(t) && !tex) {
       const lay = layerAt(y), land = biomeAt(x, y), c = t === T.BED ? BED : t === T.ROCK ? ROCKS[land][lay] : SOILS[land][lay];
       g.fillStyle = c[0]; g.fillRect(px, py, TILE, TILE);
@@ -72,7 +87,7 @@
       return;
     }
     if (tex && t !== T.GLASS && t !== T.LADDER && t !== T.DOOR) { HWItems.paint(g, PUT[t], px, py); return; }
-    if (y >= s.ground[x]) {
+    if (y >= s.ground[x] && t !== T.DBACK && t !== T.DPLAT && t !== T.TREASURE) {
     const back = BACKS[biomeAt(x, y)][layerAt(y)];
     g.fillStyle = back[0]; g.fillRect(px, py, TILE, TILE);
     g.fillStyle = back[1];
@@ -96,6 +111,8 @@
       g.drawImage(HWItems.icon("treasure"), px, py + 1, TILE, TILE);
       const k = (time + x * 37) % 90; if (k < 20) { g.fillStyle = "#fffbe0"; const a = px + 3 + x % 3 * 4, b = py + 4 + y % 2 * 4, z = k < 10 ? k / 4 : (20 - k) / 4; g.fillRect(a - z, b, z * 2 + 1, 1); g.fillRect(a, b - z, 1, z * 2 + 1); }
     }
+    else if (t === T.DPLAT) { const c = DUN[layerAt(y)]; g.fillStyle = c[1]; g.fillRect(px, py, TILE, 3); g.fillStyle = c[2]; g.fillRect(px, py + 3, TILE, 2); g.fillRect(px + 3, py + 5, 2, 3); g.fillRect(px + 11, py + 5, 2, 3); }
+    else if (t === T.ETABLE) { g.drawImage(HWItems.icon("etable"), px, py + 1, TILE, TILE); const k = (time + x * 11) % 60; if (k < 30) { g.fillStyle = "#e6d8ff"; g.globalAlpha = 1 - k / 30; g.fillRect(px + 4 + (k % 7), py + 2 - k / 6, 1, 1); g.globalAlpha = 1; } }
     else if (t === T.PLAT) {
       g.fillStyle = "#e0a95f"; g.fillRect(px, py, TILE, 3);
       g.fillStyle = "#a56d3b"; g.fillRect(px, py + 3, TILE, 2); g.fillRect(px + 2, py + 5, 2, 4); g.fillRect(px + 12, py + 5, 2, 4);
@@ -147,7 +164,8 @@
     else if (e.type === "use") burst(e.x + 6, e.y + 6, e.k === "potion" ? "#8fe3f0" : "#ffd257", 16, 1.8);
     else if (e.type === "swing") swings.push({ ...e, life: 9, color: TIER[HWSim.GEAR[me.gear.weapon].tier], tall: HWSim.stats(me).tall });
     else if (e.type === "zap") { zaps.push({ ...e, life: 12 }); for (const [x, y] of e.to) burst(x, y, ZAP[e.k], 5, 1.8); }
-    else if (e.type === "loot") { const x = e.x * TILE + 8, y = e.y * TILE + 8; for (const c of ["#ffd257", "#fffbe0", "#ff9fc4"]) burst(x, y, c, 18, 3.2); if (e.k) text(x, y - 16, HWSim.nameOf(e.k), "#ffd257", 14); if (mine) shake = 3; }
+    else if (e.type === "loot") { const x = e.x * TILE + 8, y = e.y * TILE + 8; for (const c of ["#ffd257", "#fffbe0", "#ff9fc4"]) burst(x, y, c, 18, 3.2); if (e.k) text(x, y - 16, HWSim.nameOf(e.k) + (e.n > 1 ? ` ほか${e.n - 1}` : ""), "#ffd257", 14); if (mine) shake = 3; }
+    else if (e.type === "enchant") { for (const c of ["#c3a4ff", "#e6d8ff", "#8fe3f0"]) burst(e.x + 6, e.y + 4, c, 16, 2.4); }
     else if (e.type === "spawn") burst(e.x, e.y, "#b58cff", 5, 0.8);
     else if (e.type === "spike") { text(e.x, e.y - 2, String(e.dmg), "#d9c5ff"); burst(e.x, e.y + 4, "#c9c1db", 2, 1); }
     else if (e.type === "trapKill") burst(e.x, e.y, MOB_COLOR[e.kind], 8, 1.5);
@@ -356,7 +374,7 @@
 
   // 地図：画面に入ったことのある所だけ描かれる
   const MINI = { [T.SOIL]: "#6b4a36", [T.ROCK]: "#5d6173", [T.BED]: "#211a2a", [T.PLAT]: "#e0a95f", [T.MOSS]: "#5fd0d6", [T.CORE]: "#d9c5ff", [T.ORE]: "#ffe98a", [T.COPPER]: "#f0935a", [T.YAMI]: "#b48aff", [T.TRAP]: "#c9c1db", [T.BENCH]: "#ffb27d",
-    [T.IRON]: "#c5cede", [T.HOSHI]: "#9ff5ea", [T.TRUNK]: "#6b4630", [T.LEAF]: "#4f9440", [T.PLANK]: "#c08a5c", [T.BRICK]: "#959db3", [T.CLAY]: "#b9573f", [T.KAWARA]: "#4d70a8", [T.GLASS]: "#bff2ff", [T.LAMP]: "#ffd95e", [T.WOODWALL]: "#6a4a38", [T.STONEWALL]: "#4d5265", [T.DOOR]: "#a8734a", [T.LADDER]: "#a56d3b", [T.CHEST]: "#ffd257", [T.ICHEST]: "#ffd257", [T.TREASURE]: "#ff6fd0", [T.COT]: "#e2574c" };
+    [T.IRON]: "#c5cede", [T.HOSHI]: "#9ff5ea", [T.TRUNK]: "#6b4630", [T.LEAF]: "#4f9440", [T.PLANK]: "#c08a5c", [T.BRICK]: "#959db3", [T.CLAY]: "#b9573f", [T.KAWARA]: "#4d70a8", [T.GLASS]: "#bff2ff", [T.LAMP]: "#ffd95e", [T.WOODWALL]: "#6a4a38", [T.STONEWALL]: "#4d5265", [T.DOOR]: "#a8734a", [T.LADDER]: "#a56d3b", [T.CHEST]: "#ffd257", [T.ICHEST]: "#ffd257", [T.TREASURE]: "#ff6fd0", [T.COT]: "#e2574c", [T.DWALL]: "#8a74a8", [T.DBACK]: "#3a2c48", [T.DPLAT]: "#8a74a8", [T.ETABLE]: "#c3a4ff" };
   // 世界が広いので、1マス1ドットの地図を裏で1枚作り、そこから切り出して見せる
   const whole = document.createElement("canvas"), wc = whole.getContext("2d"), dots = wc.createImageData(W, H), paper = new Uint32Array(dots.data.buffer);
   whole.width = W; whole.height = H;

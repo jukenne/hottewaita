@@ -133,3 +133,13 @@ test("ボス：来た・たおした は遠くの人にも届き、弾と動き�
   const m = s.mobs.find((x) => x.kind === "hanabishi"); m.hp = 1; p.x = m.x; await until(() => { p.x = m.x; p.y = m.y; return !s.mobs.includes(m); }); await until(() => [a, b].every((c) => c.ev.some((e) => e.type === "bossDown"))); await until(() => a.own.beat.hanabishi === 1);
   assert.ok(!b.ev.some((e) => e.type === "prize")); await srv.end(); assert.strictEqual(fs.readFileSync(old, "utf8"), "前の世界"); assert.ok(fs.existsSync(path.join(dir, "world2.json")));
 });
+test("エンチャント：台の近くでの付け替えはサーバーが決め、経験値とエンチャントが本人に届く。変な指示は何もしない", async (t) => {
+  const srv = await up(t), a = await joined(srv, "あき"), s = srv.game.s, p = s.players[a.id]; p.unlocked = true; p.xp = 9999;
+  SIM.giveItem(p, { k: "w1a", n: 1 }); SIM.giveItem(p, { k: "w1b", n: 1, e: ["sharp2"] }); SIM.give(p, "etable", 1);
+  let x = SIM.tileX(p) + 1, y = SIM.tileY(p); while (WD.isSolid(s.tiles[idx(x, y)])) y--; while (s.tiles[idx(x, y + 1)] === T.AIR) y++;
+  a.act("place", x, y, "etable", 9); await until(() => a.all.some(([i, k]) => i === idx(x, y) && k === T.ETABLE));
+  const A = "s" + p.slots.findIndex((c) => c && c.k === "w1a"), B = "s" + p.slots.findIndex((c) => c && c.k === "w1b");
+  for (const bad of [[A, "nope"], [A, [[B, 5]]], [A, [[B, "sharp2"], [B, "sharp2"], [B, "sharp2"], [B, "sharp2"]]], [A, "x".repeat(99)]]) a.act("transfer", ...bad);
+  a.act("transfer", A, [[B, "sharp2"]]); await until(() => a.own.ack === 6 && a.own.slots.some((c) => c && c.k === "w1a" && c.e && c.e[0] === "sharp2"), "付け替え");
+  assert.strictEqual(a.own.xp, 9999 - SIM.TUNE.ench.base - SIM.ENCH.sharp2.cost); assert.ok(!a.own.slots.some((c) => c && c.k === "w1b"));
+});
