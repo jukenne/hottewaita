@@ -32,6 +32,8 @@
     waveKills: 25, waveFrames: 600, waveRate: 5, waveMax: 1.8,
     spawnGrow: 30,          // 湧いてから動き出すまで（この間は無害）
     trap: { dmg: 7, every: 30 },
+    // 放置部屋に湧く敵の割合：rock 岩・石のブロックの床の上でいわころ／local その土地の敵／bat ふかい闇でかげコウモリ（どれも当たらなければねばスライム）
+    lairMobs: { rock: 0.6, local: 0.35, bat: 0.25 },
     // ダンジョンの宝箱：あけると respawn（30分。2026-12-28 本人の希望で6分から変更）たってから、人が away マス以内にいないときに同じ場所へ戻る（中身はあけるたびに決まる）
     // acc: 深さごとの、アクセサリーが出る割合／gear: 装備が出る割合／home: 帰り道の羅針盤が出る割合。pity こ目までには必ず出る
     // ench: 宝箱の装備にエンチャントが付いている割合／rare: そのうち、ランダムエンチャントでは付かない「レア」が付く割合
@@ -146,7 +148,7 @@
     flower: { name: "花のはち", desc: "へやのかざり。" },
     bench: { name: "作業台", desc: "地面に置いて近くに立つと、装備や道具を作れる。" },
     etable: { name: "エンチャント台", desc: "経験値を使って、装備にエンチャントを付ける。右クリックで開く。" },
-    core: { name: "湧き石", desc: "置いた部屋に敵が湧き続ける。トゲ玉と組み合わせて放置部屋を作ろう。1人1つまで。" },
+    core: { name: "湧き石", desc: "置いた部屋に敵が湧き続ける。岩や石のブロックの床にはいわころ、砂漠などではその土地の敵、ふかい闇ではかげコウモリも湧く。トゲ玉と組み合わせて放置部屋を作ろう。1人1つまで。" },
     trap: { name: "トゲ玉", desc: "ふれた敵だけを傷つける。倒した分は湧き石の箱にたまる。置いたマスには敵が湧かない。" },
     moss: { name: "水ごけ", desc: "放置部屋に置くと、しずくクラゲが湧くようになる。" },
   };
@@ -1256,7 +1258,7 @@
   }
 
   function addMob(s, kind, lv, c, lair) {
-    const def = MOBS[kind], x = c.x * TILE + (TILE - def.w) / 2, y = (c.y + 1) * TILE - def.h, hp = Math.round(def.hp * Math.pow(1.7, lv - 1));
+    const def = MOBS[kind], x = c.x * TILE + (TILE - def.w) / 2, y = (c.y + 1) * TILE - def.h, hp = Math.round((lair ? MOBS.slime.hp : def.hp) * Math.pow(1.7, lv - 1));   // 放置部屋の敵は、種類がちがっても同じ硬さ（種類で稼ぎの速さが変わらないように）
     s.mobs.push({ id: s.nextId++, kind, lv, lair, x, y, w: def.w, h: def.h, vx: 0, vy: 0, dir: rng(s) < 0.5 ? -1 : 1, hp, maxHp: hp, grow: TUNE.spawnGrow, hurt: 0, angry: 0, spike: 0, wait: Math.floor(rng(s) * 60), ground: false });
     s.events.push({ type: "spawn", x: x + def.w / 2, y: y + def.h / 2, kind });
   }
@@ -1310,8 +1312,23 @@
     l.acc += v.perMin / 3600 * (waving ? TUNE.waveRate : 1);
     if (l.acc < 1) return;
     l.acc -= 1;
-    const wet = v.moss.length > 0 && rng(s) < v.waterRatio, from = wet ? v.moss : v.stand;
-    addMob(s, wet ? "jelly" : "slime", lvAt(l.x, l.y), from[Math.floor(rng(s) * from.length)], l.owner);
+    const wet = v.moss.length > 0 && rng(s) < v.waterRatio, from = wet ? v.moss : v.stand, c = from[Math.floor(rng(s) * from.length)];
+    addMob(s, wet ? "jelly" : lairKind(s, l, c), lvAt(l.x, l.y), c, l.owner);
+  }
+  // 放置部屋に湧く敵の種類（水ごけの上はしずくクラゲ）。部屋の作りと、湧き石を置いた場所で決まる
+  //  ・岩や石のブロックの床の上 → いわころ（石）
+  //  ・その土地の敵（砂漠・雪原・火の山・ナス畑）→ 土地の素材。危ない土地ほど敵も強い
+  //  ・ふかい闇 → かげコウモリ（かげの羽）
+  //  ・それ以外 → ねばスライム
+  const ROCKY = new Set([T.ROCK, T.BRICK]);
+  function lairKind(s, l, c) {
+    const L = TUNE.lairMobs, r = rng(s);
+    if (ROCKY.has(get(s.tiles, c.x, c.y + 1)) && r < L.rock) return "roller";
+    const local = BIOMES[biomeAt(l.x, l.y)].mobs, kinds = Object.keys(local), deep = layerAt(l.y) === 2;
+    const r2 = rng(s);
+    if (kinds.length && r2 < L.local) { let q = rng(s); for (const k of kinds) { q -= local[k]; if (q <= 0) return k; } return kinds[0]; }
+    if (deep && r2 < L.local + L.bat) return "bat";
+    return "slime";
   }
 
   // トゲ玉：ふれている敵だけを一定間隔で傷つける（人には無害）
@@ -1429,13 +1446,13 @@
 
   // 放置の実績（直近5分から、1分あたりに直す）
   function income(s, id) {
-    const l = s.lairs[id], out = { kills: 0, neba: 0, shizuku: 0, stone: 0, ready: false };
+    const l = s.lairs[id], out = { kills: 0, neba: 0, shizuku: 0, stone: 0, ready: false };   // 素材は、湧いた敵の落とし物の分だけ欄が増える
     if (!l) return out;
     if (l.rate) return l.rate;   // みんなで遊ぶときは、サーバーが数えた値が届く
     const span = Math.min(18000, s.time - l.born) / 3600;
     if (span < 0.5) return out;   // 置いてすぐは、まだ測れない
-    for (const e of l.log) { out.kills++; out[e.k] += e.n; }
-    for (const k of ["kills", "neba", "shizuku", "stone"]) out[k] /= span;
+    for (const e of l.log) { out.kills++; out[e.k] = (out[e.k] || 0) + e.n; }
+    for (const k in out) if (k !== "ready") out[k] /= span;
     out.ready = true;
     return out;
   }
@@ -1446,7 +1463,7 @@
     if (!l || !r.ready || !(min >= 1)) return null;
     const got = { minutes: Math.floor(min), kills: Math.floor(r.kills * min), lost: 0, xp: 0 };
     if (!got.kills) return null;
-    for (const k of ["neba", "shizuku", "stone"]) { got.lost += put(l.chest, k, Math.floor(r[k] * min), null, chestMax(k)); got.xp += Math.floor(r[k] * min); }   // 経験値は、倒した敵のレベルの分（落とし物の数と同じ）
+    for (const k in r) { if (k === "kills" || k === "ready" || !Object.hasOwn(MATERIALS, k)) continue; got.lost += put(l.chest, k, Math.floor(r[k] * min), null, chestMax(k)); got.xp += Math.floor(r[k] * min); }   // 経験値は、倒した敵のレベルの分（落とし物の数と同じ）
     const o = s.players[id] || s.away[id];
     if (o) { got.xp = Math.round(got.xp * stats(o).xp); o.xp = (o.xp || 0) + got.xp; }
     return got;
@@ -1485,7 +1502,7 @@
     return s;
   }
 
-  const api = { benchAt, benchStock, IN_DUNGEON, gearUses, lootWait, ENCH, enchant, transfer, transferCost, rerollCost, nearTable, enchSlot, giveItem, have, eraOf, isGear, ACC, slotName, sort, loot, USE, CALLS, BOSSES, CORES, callProblem, callBoss, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
+  const api = { benchAt, benchStock, ROCKY, IN_DUNGEON, gearUses, lootWait, ENCH, enchant, transfer, transferCost, rerollCost, nearTable, enchSlot, giveItem, have, eraOf, isGear, ACC, slotName, sort, loot, USE, CALLS, BOSSES, CORES, callProblem, callBoss, use, stash, boxNear, TUNE, MOBS, ITEMS, MATERIALS, CORE_UP, create, join, leave, step, walk, tag, patch, teleport, stats, place, canPlace, canPay, inReach, upgradeCore, GEAR, SLOTS, ORES, craft, equip, known, canCraft, recipe, nearBench, drop, MAKE, count, give, take, room, nameOf, at, move, quick, takeAll, chestNear, maxStack, chestMax, income, offline, preview, inRange, lairAt, tileX, tileY, depth, nearHome, reachable, UNLOCK, save, load, refresh };
   if (typeof module !== "undefined") module.exports = api;
   else root.HWSim = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -522,3 +522,19 @@ test("作業台：合成の材料の装備も、まわりのチェストから�
   const st = SIM.benchStock(s, "a"); assert.deepStrictEqual(SIM.gearUses(p, SIM.recipe("w5a").cost, st).map((u) => u.ref).sort(), [`b${idx(CX + 5, F)}-0`, "w-weapon"]);
   assert.ok(SIM.craft(s, "a", "w5a")); assert.strictEqual(p.gear.weapon, "w5a"); assert.ok(s.chests[idx(CX + 5, F)].every((c) => !c));
 });
+test("放置部屋の敵の種類：岩の床ではいわころ、その土地の敵、ふかい闇ではかげコウモリも湧き、どれも同じ硬さ。留守の稼ぎにも入る", () => {
+  const room = (CX, CY, floor) => {
+    const s = SIM.create(1); SIM.join(s, "a"); s.players.a.x = 10; s.players.a.y = 10; SIM.leave(s, "a");
+    for (let y = CY - 12; y <= CY + 12; y++) for (let x = CX - 20; x <= CX + 20; x++) s.tiles[idx(x, y)] = floor;
+    for (let y = CY - 3; y <= CY; y++) for (let x = CX - 9; x <= CX + 9; x++) s.tiles[idx(x, y)] = T.AIR;
+    for (let x = CX - 7; x <= CX + 9; x += 4) s.tiles[idx(x, CY)] = T.TRAP;
+    s.tiles[idx(CX, CY)] = T.CORE; s.lairs.a = { owner: "a", x: CX, y: CY, level: 1, acc: 0, born: 0, chest: new Array(9).fill(null), log: [], view: null }; SIM.refresh(s);
+    const kinds = new Set(), hp = new Set(); for (let f = 0; f < 3 * 3600; f++) { SIM.step(s, {}); for (const m of s.mobs) if (m.lair === "a") { kinds.add(m.kind); hp.add(m.maxHp); } }
+    return { s, kinds, hp };
+  };
+  const rock = room(440, 64, T.ROCK); assert.ok(rock.kinds.has("roller") && rock.kinds.has("slime")); assert.strictEqual(rock.hp.size, 1, "同じ硬さ");
+  assert.ok(SIM.income(rock.s, "a").stone > 0); const before = rock.s.lairs.a.chest.filter(Boolean).find((c) => c.k === "stone").n; SIM.offline(rock.s, "a", 30); assert.ok(rock.s.lairs.a.chest.find((c) => c && c.k === "stone").n > before, "留守の稼ぎにも石が入る");
+  assert.deepStrictEqual([...room(440, 64, T.SOIL).kinds], ["slime"]);
+  const desert = room(250, 64, T.SOIL); assert.ok(desert.kinds.has("saboten") || desert.kinds.has("sasori"));
+  const deep = room(440, 200, T.SOIL); assert.ok(deep.kinds.has("bat"));
+});

@@ -442,6 +442,7 @@
     if (v.dan < 2) return "足場で段を増やすと、湧きが一気に伸びる。段の間は3マスが得。";
     if (v.traps * 2 > v.floor) return "トゲ玉が多すぎるかも。置いたマスには湧かなくなる。";
     if (!v.moss.length) return "水ごけを置くと、しずくクラゲも湧く。";
+    if (!v.stand.some((c) => SIM.ROCKY.has(get(s.tiles, c.x, c.y + 1)))) return "岩や石のブロックの床には、いわころも湧く（石が手に入る）。";
     return l.level < 3 ? "いい部屋! 湧き石を強くすると、もっと広く使える。" : "深い所に作りなおすと、敵が強くなって稼ぎも増える。";
   }
   const crafted = (tier) => Object.keys(SIM.GEAR).some((k) => SIM.GEAR[k].tier >= tier && me().did["make:" + k]);
